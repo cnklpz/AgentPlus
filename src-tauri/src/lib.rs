@@ -34,6 +34,8 @@ mod update;
 mod usage;
 mod util;
 mod wechat;
+#[cfg(test)]
+mod demo_fixture;
 
 use model::*;
 use tauri::Manager;

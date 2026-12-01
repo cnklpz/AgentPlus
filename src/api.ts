@@ -1,6 +1,7 @@
 import { Channel, invoke as tauriInvoke, type InvokeArgs } from "@tauri-apps/api/core";
 import { whenReady } from "./i18n";
 import { inTauri } from "./tauri";
+import { demoAgent, demoAgents, demoLib, demoPreview, demoRunning, demoWrite, l, setDemoLib, type DemoBase } from "./demo/backend";
 
 /** Every call waits until the backend renders text in the UI language. A failed call goes to
  *  the diagnostic log with the command's name (never its arguments: they can hold keys). */
@@ -1306,12 +1307,10 @@ const real = {
   },
 };
 
-// Plain-browser preview (`npm run dev`): serve a static snapshot so the UI can be
-// checked without the Tauri backend. Never used inside the app, and left out of
-// production builds (see `api` at the bottom).
+// Plain-browser demo (`bun run dev`, and the website's `bun run build:demo`): made-up data
+// and the agent configs in src/demo/, so the UI runs without the Tauri backend. Never used
+// inside the app, and left out of production builds (see `api` at the bottom).
 
-/** Browser demo: agents started or restarted from the demo count as running. */
-const demoRunning: Record<string, boolean> = {};
 /** Browser demo: a pause that stands in for real work. */
 const sleep = (ms: number) => new Promise<void>((r) => window.setTimeout(r, ms));
 let demoCancel = false;
@@ -1319,52 +1318,9 @@ let demoCancel = false;
 let demoAttrCalls = 0;
 let demoAttrHistory: unknown[] = [];
 
-// The snapshot is local-only (.gitignore): a glob resolves to nothing when it is missing, so a
-// fresh clone still type-checks and builds, and the demo just starts empty.
-const FIXTURE = import.meta.glob<{ default: unknown }>("./dev-fixture.json");
-
-/** Older snapshots have plain-string tags. */
-const tagOf = (g: unknown): ModelTag => (typeof g === "string" ? { id: `tag:${g}`, label: g } : (g as ModelTag));
-const withTags = (m: Model): Model => ({ ...m, tags: (m.tags ?? []).map(tagOf) });
-
-/** Plugins for the demo agents (the snapshot has none). */
-const DEMO_PLUGINS: Partial<Record<AgentId, PluginInfo[]>> = {
-  codex: [
-    { id: "browser@openai-bundled", name: "Browser", description: "Browse and test web pages in an in-app browser", version: "26.924.22138", source: "openai-bundled", enabled: true, locked: null },
-    { id: "documents@openai-primary-runtime", name: "Documents", description: "Create and edit Word documents", version: "1.4.0", source: "openai-primary-runtime", enabled: true, locked: null },
-    { id: "latex@openai-bundled", name: "LaTeX", description: "Compile LaTeX to PDF", version: "26.924.22138", source: "openai-bundled", enabled: false, locked: null },
-  ],
-  opencode: [
-    { id: "opencode-mystatus", name: "opencode-mystatus", description: null, version: null, source: "npm", enabled: true, locked: null },
-  ],
-};
-
-/** Codex as another tool left it (the snapshot has no issues): a key in the sign-in, one missing. */
-const DEMO_ISSUES: Partial<Record<AgentId, Pick<AgentState, "issues" | "signIn">>> = {
-  codex: {
-    signIn: "apikey",
-    issues: [
-      { kind: "key-elsewhere", provider: "work", text: "\"work\" uses the API key Codex is signed in with (~/.codex/auth.json): it's gone once you sign out, and goes to whichever provider you switch to. AgentPlus keeps keys in ~/.codex/.env." },
-      { kind: "api-key-sign-in", provider: "work", text: "Codex is signed in with an API key, so the official sign-in mix of \"work\" doesn't take effect and account features stay locked. Sign out in Codex, then sign in with a ChatGPT account. Don't need the mix? Turn it off. Sync its key first, or \"work\" has no key once you sign out." },
-      { kind: "key-missing", provider: "klpz", text: "\"klpz\" has no API key of its own; requests to it will likely fail." },
-    ],
-  },
-};
-
+/** The demo agents, as running as the demo has started them. */
 async function fixture(): Promise<AgentState[]> {
-  const load = FIXTURE["./dev-fixture.json"];
-  const raw = load ? ((await load()).default as AgentState[]) : [];
-  // The snapshot may predate `restartable` (its desktop apps are), `currentModel`, the
-  // model fields' `caps` and built-ins' `probeUrl` (demo latencies are made up anyway).
-  const list = raw.map((a) => ({
-    ...a, restartable: a.restartable ?? true, running: demoRunning[a.id] ?? a.running,
-    currentModel: a.currentModel ?? null, plugins: a.plugins ?? DEMO_PLUGINS[a.id] ?? null, ...(a.issues ? {} : DEMO_ISSUES[a.id]), modelFields: a.modelFields?.map((f) => ({ ...f, caps: f.caps ?? [] })),
-    catalog: a.catalog?.map(withTags) ?? null, providers: a.providers.map((p) => ({ ...p, probeUrl: p.probeUrl ?? (p.builtin && !p.baseUrl ? "https://official.example" : null), models: p.models.map(withTags) })),
-  }));
-  // No OpenCode in the snapshot: MiMo runs the same config format, so it stands in.
-  const mimo = list.find((a) => a.id === "mimo");
-  if (list.some((a) => a.id === "opencode") || !mimo) return list;
-  return [...list, { ...mimo, id: "opencode", name: "OpenCode", files: ["~/.config/opencode/opencode.json", "~/.local/share/opencode/auth.json"], restartable: false }];
+  return (await demoAgents()).map((a) => ({ ...a, running: demoRunning[a.id] ?? a.running }));
 }
 
 let demoEnv = "windows";
@@ -1376,7 +1332,6 @@ const demoHistory: SyncHistoryEntry[] = [
   { id: "20260925T010000.000Z_DEMO-PC.json", exportedAt: "2026-09-25T09:00:00+08:00", machine: "DEMO-PC", encrypted: false, mine: true, current: false },
 ];
 const demoLog: LogInfo = { enabled: true, days: 7, files: 3, bytes: 184_320, dir: "~/.agentplus/logs" };
-let demoLib: LibEntry[] = [];
 const demoLinks: LinkHandler = { supported: true, on: false, other: "CC Switch.exe" };
 let demoTrayMono = false;
 const demoOfficial: OfficialFetch = { active: false, startedAt: "15:20:01", backupDir: "C:\\Users\\me\\.agentplus\\backups\\20260923-152001\\codex", cacheReady: false, cacheModels: 0, cachePath: "~/.codex/models_cache.json", catalogPath: "~/.codex/models.json", chatgptLogin: true };
@@ -1443,7 +1398,7 @@ const demoGateway: { enabled: boolean; port: number; routes: GatewayRoute[]; bre
 /** Demo: the second forward shows up paused by the breaker until it is reset. */
 const demoBreaker = (r: GatewayRoute, i: number): GatewayBreakerView | null =>
   demoGateway.breaker.enabled && i === 1 && !demoGateway.cleared.includes(r.id)
-    ? { state: "open", remainingSecs: 42, pausedSecs: 60, reason: "HTTP 401 密钥无效或未授权：invalid api key", at: "15:41:52", fails: 0, trips: 1 }
+    ? { state: "open", remainingSecs: 42, pausedSecs: 60, reason: l("HTTP 401 invalid or unauthorized key: invalid api key", "HTTP 401 密钥无效或未授权：invalid api key"), at: "15:41:52", fails: 0, trips: 1 }
     : null;
 const demoGw = (): GatewayStatus => ({
   enabled: demoGateway.enabled, running: demoGateway.enabled, port: demoGateway.port, error: null,
@@ -1505,24 +1460,23 @@ let demoProjects: ProjectEntry[] = [
 ];
 
 /** Browser demo: a project is the OpenCode fixture with its custom providers inherited. */
-async function demoProject(agent: string): Promise<AgentState> {
-  const oc = (await fixture()).find((a) => a.id === "opencode")!;
+const projectBase = (agent: string): DemoBase => (oc) => {
   const path = agent.slice(PROJECT_PREFIX.length);
   return {
     ...oc, id: agent as AgentId, name: path.split(/[\\/]/).pop() ?? path, version: null, running: false, restartable: false,
     configDir: path, files: [`${path}\\opencode.json`, "~/.local/share/opencode/auth.json"],
-    providers: oc.providers.map((p) => (p.builtin ? p : { ...p, editable: false, apis: [...p.apis, "全局"], models: p.models.filter((m) => m.visible).map((m) => ({ ...m, readonly: true, deletable: false })) })),
-    notes: ["项目配置和全局配置合并生效，同名的键以项目为准。API Key 统一存进 ~/.local/share/opencode/auth.json，不写进项目文件。"],
+    providers: oc.providers.map((p) => (p.builtin ? p : { ...p, editable: false, apis: [...p.apis, l("Global", "全局")], models: p.models.filter((m) => m.visible).map((m) => ({ ...m, readonly: true, deletable: false })) })),
+    notes: [l("The project config and the global one both apply; for the same key the project wins. API keys all go to ~/.local/share/opencode/auth.json, never into project files.", "项目配置和全局配置合并生效，同名的键以项目为准。API Key 统一存进 ~/.local/share/opencode/auth.json，不写进项目文件。")],
     settings: [
-      { key: "model", group: "模型", label: "默认模型", desc: "provider/model 格式，OpenCode 启动时默认选中它。留空＝继承全局（minew/mimo-v2.5）", kind: "text", value: "", options: ["minew/mimo-v2.5"], hints: [] },
-      { key: "enabled_providers", group: "供应商", label: "只加载这些供应商", desc: "都不选＝不限制", kind: "chips", value: [], options: oc.providers.map((p) => p.id), hints: [] },
-      { key: "share", group: "行为", label: "会话分享", desc: "share：会话能否分享成公开链接", kind: "select", value: "", options: ["", "manual", "auto", "disabled"], hints: ["继承全局（手动分享）", "手动分享", "自动分享", "禁止分享"] },
-      { key: "snapshot", group: "行为", label: "改动快照", desc: "snapshot：记录文件改动，支持 /undo 撤销", kind: "select", value: "", options: ["", "true", "false"], hints: ["继承全局（开）", "开", "关"] },
-      { key: "permission.bash", group: "权限", label: "执行命令", desc: "permission.bash：运行 shell 命令", kind: "select", value: "ask", options: ["", "allow", "ask", "deny"], hints: ["继承全局（允许）", "允许", "每次询问", "禁止"] },
-      { key: "instructions", group: "指令与文件", label: "额外指令文件", desc: "instructions：每行一个路径或 glob。和全局的合并", kind: "list", value: ["CONTRIBUTING.md"], options: [], hints: [] },
+      { key: "model", group: l("Model", "模型"), label: l("Default model", "默认模型"), desc: l("provider/model; OpenCode selects it on start. Empty = inherit the global one (deepseek/deepseek-v4-pro)", "provider/model 格式，OpenCode 启动时默认选中它。留空＝继承全局（deepseek/deepseek-v4-pro）"), kind: "text", value: "", options: ["deepseek/deepseek-v4-pro"], hints: [] },
+      { key: "enabled_providers", group: l("Providers", "供应商"), label: l("Only load these providers", "只加载这些供应商"), desc: l("None selected = no limit", "都不选＝不限制"), kind: "chips", value: [], options: oc.providers.map((p) => p.id), hints: [] },
+      { key: "share", group: l("Behavior", "行为"), label: l("Session sharing", "会话分享"), desc: l("share: whether sessions can be shared as public links", "share：会话能否分享成公开链接"), kind: "select", value: "", options: ["", "manual", "auto", "disabled"], hints: [l("Inherit global (manual)", "继承全局（手动分享）"), l("Manual", "手动分享"), l("Automatic", "自动分享"), l("Disabled", "禁止分享")] },
+      { key: "snapshot", group: l("Behavior", "行为"), label: l("Change snapshots", "改动快照"), desc: l("snapshot: record file changes so /undo can revert them", "snapshot：记录文件改动，支持 /undo 撤销"), kind: "select", value: "", options: ["", "true", "false"], hints: [l("Inherit global (on)", "继承全局（开）"), l("On", "开"), l("Off", "关")] },
+      { key: "permission.bash", group: l("Permissions", "权限"), label: l("Run commands", "执行命令"), desc: l("permission.bash: running shell commands", "permission.bash：运行 shell 命令"), kind: "select", value: "ask", options: ["", "allow", "ask", "deny"], hints: [l("Inherit global (allow)", "继承全局（允许）"), l("Allow", "允许"), l("Ask every time", "每次询问"), l("Deny", "禁止")] },
+      { key: "instructions", group: l("Instructions and files", "指令与文件"), label: l("Extra instruction files", "额外指令文件"), desc: l("instructions: one path or glob per line, merged with the global ones", "instructions：每行一个路径或 glob。和全局的合并"), kind: "list", value: ["CONTRIBUTING.md"], options: [], hints: [] },
     ],
   };
-}
+};
 
 const demoWechat: WechatStatus = {
   enabled: true, bound: true, state: "running", error: null, botId: "a1b2c3@im.bot", userId: "o9x8y7@im.wechat", boundAt: 1791300000,
@@ -1531,15 +1485,26 @@ const demoWechat: WechatStatus = {
     { no: 4, title: "Fix the updater", cwd: "C:\\Users\\me\\Documents\\AgentPlus\\updater", state: "running", queued: 1, current: true, model: "gpt-6.1-sol", effort: "xhigh", nextModel: "gpt-6-astra", nextEffort: null, mode: "auto" },
     { no: 2, title: "Blog post draft", cwd: "C:\\Users\\me\\Documents\\AgentPlus\\blog", state: "waiting", queued: 0, current: false, model: "gpt-6.1-sol", effort: "high", nextModel: null, nextEffort: null, mode: null },
   ],
-  log: [
-    { at: 1791430000000, kind: "out", text: "【#2 Blog post draft】\n⚠️ 要执行命令：npm run build" },
-    { at: 1791429990000, kind: "in", text: "跑一下测试" },
-    { at: 1791429900000, kind: "info", text: "已连接微信" },
-  ],
+  log: [],
   stats: { since: 1791429900000, lastIn: 1791429990000, lastOut: 1791430000000, received: 12, sent: 15, turnsDone: 6, turnsFailed: 1, approvals: 3, errors: 0,
     codexExe: "C:\\Program Files\\WindowsApps\\OpenAI.Codex_26.1002.7124.0_x64\\app\\resources\\codex.exe" },
   options: { relayProgress: false, notifyDesktop: true, defaultMode: "auto" },
 };
+
+/** The bridge's log, in the current language. */
+const wechatLog = (): WechatStatus["log"] => [
+  { at: 1791430000000, kind: "out", text: l("[#2 Blog post draft]\n⚠️ Wants to run: npm run build", "【#2 Blog post draft】\n⚠️ 要执行命令：npm run build") },
+  { at: 1791429990000, kind: "in", text: l("Run the tests", "跑一下测试") },
+  { at: 1791429900000, kind: "info", text: l("Connected to WeChat", "已连接微信") },
+];
+const wechat = (): WechatStatus => ({ ...demoWechat, log: demoWechat.bound ? wechatLog() : [] });
+
+let notifyCleared = false;
+const notifyRecent = (): NotifyStatus["recent"] => notifyCleared ? [] : [
+  { atMs: Date.now() - 4 * 60_000, agent: "claude", project: "agentplus", title: l("Claude Code finished · agentplus", "Claude Code 已完成 · agentplus"), body: l("Took 6 min 12 s\nAll tests pass.", "用时 6 分 12 秒\n测试全部通过。"), sent: [{ channel: "bark", error: null }] },
+  { atMs: Date.now() - 52 * 60_000, agent: "codex", project: "web", title: l("Codex finished · web", "Codex 已完成 · web"), body: l("Took 2 min 40 s", "用时 2 分 40 秒"), sent: [{ channel: "bark", error: l("Request failed: timed out", "请求失败：timed out") }] },
+];
+const notify = (): NotifyStatus => ({ ...demoNotify, recent: notifyRecent() });
 
 const demoNotify: NotifyStatus = {
   config: {
@@ -1547,10 +1512,7 @@ const demoNotify: NotifyStatus = {
     settings: { bark: { server: "", key: "Xk2demoKey", sound: "" }, ntfy: { server: "", topic: "", token: "" }, gotify: { server: "", token: "", priority: "" }, serverchan: { key: "" }, webhook: { url: "" } },
   },
   agents: [{ id: "codex", found: true }, { id: "claude", found: true }, { id: "opencode", found: false }, { id: "zcode", found: true }],
-  recent: [
-    { atMs: Date.now() - 4 * 60_000, agent: "claude", project: "agentplus", title: "Claude Code 已完成 · agentplus", body: "用时 6 分 12 秒\n测试全部通过。", sent: [{ channel: "bark", error: null }] },
-    { atMs: Date.now() - 52 * 60_000, agent: "codex", project: "web", title: "Codex 已完成 · web", body: "用时 2 分 40 秒", sent: [{ channel: "bark", error: "请求失败：timed out" }] },
-  ],
+  recent: [],
   watching: true,
   sinceMs: Date.now() - 3 * 3600_000,
   lastMs: Date.now() - 4 * 60_000,
@@ -1564,9 +1526,14 @@ const demoNotify: NotifyStatus = {
 
 const demo: typeof real = {
   listAgents: fixture,
-  getAgent: async (agent) => (isProjectId(agent) ? demoProject(agent) : (await fixture()).find((a) => a.id === agent)!),
-  preview: async (_agent, ops) => [{ file: "（演示）", lines: ops.map((o) => ({ text: JSON.stringify(o), add: true })) }],
-  apply: async (agent) => ({ state: isProjectId(agent) ? await demoProject(agent) : (await fixture()).find((a) => a.id === agent)!, files: [], backupDir: null }),
+  getAgent: async (agent) => (isProjectId(agent) ? demoAgent(agent, projectBase(agent)) : (await fixture()).find((a) => a.id === agent)!),
+  preview: async (agent, ops) => demoPreview(agent, ops, isProjectId(agent) ? projectBase(agent) : undefined),
+  apply: async (agent, ops) => {
+    await sleep(300);
+    const { state, files } = await demoWrite(agent, ops, isProjectId(agent) ? projectBase(agent) : undefined);
+    const stamp = new Date().toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15);
+    return { state: { ...state, running: demoRunning[agent] ?? state.running }, files, backupDir: `~/.agentplus/backups/${stamp}/${agent}` };
+  },
   testLatency: async () => 120 + Math.round(Math.random() * 300),
   restart: async (agent, onProgress, plain) => {
     const on = onProgress ?? (() => undefined);
@@ -1582,14 +1549,14 @@ const demo: typeof real = {
       }
       on({ kind: "step", step, status: "active", detail: null });
       await sleep(700 + Math.random() * 900);
-      if (demoCancel) throw new Error("（演示）已取消");
+      if (demoCancel) throw new Error(l("(Demo) Cancelled", "（演示）已取消"));
       on({ kind: "step", step, status: "done", detail: null });
     }
     demoRunning[agent] = true;
-    return running ? "（演示）已重启" : "（演示）已启动";
+    return running ? l("(Demo) Restarted", "（演示）已重启") : l("(Demo) Started", "（演示）已启动");
   },
   cancelRestart: async () => { demoCancel = true; },
-  stopAgent: async (agent) => { demoRunning[agent] = false; return "（演示）已停止"; },
+  stopAgent: async (agent) => { demoRunning[agent] = false; return l("(Demo) Stopped", "（演示）已停止"); },
   agentRunning: async (agent) => {
     const running = (await fixture()).find((a) => a.id === agent)?.running ?? false;
     return { running, launch: running ? { byAgentplus: !!demoRunning[agent], debugPort: !!demoRunning[agent], uiInactive: agent === "codex" && !demoRunning[agent] } : null };
@@ -1598,45 +1565,45 @@ const demo: typeof real = {
   openWebUi: async () => null,
   codexSessions: async () => ({
     sessions: [
-      { id: "demo-1", title: "修复登录页样式", cwd: "C:\\code\\demo", provider: "klpz", model: "gpt-6-astra", kind: "user", archived: false, updatedMs: Date.now() - 3600e3, size: 2_400_000, rolloutPath: "", rolloutExists: true, hidden: ["属于「klpz」，当前是「work」：最近列表和归档里可能看不到"] },
-      { id: "demo-2", title: "接入支付回调", cwd: "C:\\code\\shop", provider: "work", model: "gpt-5.6-sol", kind: "user", archived: false, updatedMs: Date.now() - 86400e3, size: 640_000, rolloutPath: "", rolloutExists: true, hidden: [] },
-      { id: "demo-3", title: "审查：依赖升级", cwd: "C:\\code\\shop", provider: "klpz", model: "codex-auto-review", kind: "review", archived: false, updatedMs: Date.now() - 2 * 86400e3, size: 120_000, rolloutPath: "", rolloutExists: true, hidden: ["子代理 / 审查 / exec 会话不进侧边栏"] },
+      { id: "demo-1", title: l("Fix the login page styles", "修复登录页样式"), cwd: "C:\\code\\demo", provider: "relay", model: "gpt-6-astra", kind: "user", archived: false, updatedMs: Date.now() - 3600e3, size: 2_400_000, rolloutPath: "", rolloutExists: true, hidden: [l("Belongs to \"relay\", now on \"openai\": may not show in the recent list and archive", "属于「relay」，当前是「openai」：最近列表和归档里可能看不到")] },
+      { id: "demo-2", title: l("Hook up the payment callback", "接入支付回调"), cwd: "C:\\code\\shop", provider: "openai", model: "gpt-5.6-sol", kind: "user", archived: false, updatedMs: Date.now() - 86400e3, size: 640_000, rolloutPath: "", rolloutExists: true, hidden: [] },
+      { id: "demo-3", title: l("Review: dependency upgrade", "审查：依赖升级"), cwd: "C:\\code\\shop", provider: "relay", model: "codex-auto-review", kind: "review", archived: false, updatedMs: Date.now() - 2 * 86400e3, size: 120_000, rolloutPath: "", rolloutExists: true, hidden: [l("Subagent / review / exec sessions stay out of the sidebar", "子代理 / 审查 / exec 会话不进侧边栏")] },
     ],
-    currentProvider: "work",
-    providers: [["klpz", 2], ["work", 1]],
-    targets: ["openai", "klpz", "work"],
+    currentProvider: "openai",
+    providers: [["relay", 2], ["openai", 1]],
+    targets: ["openai", "relay", "openrouter"],
     codexRunning: false,
     writable: true,
     note: null,
     lastRepair: null,
   }),
   codexHealth: async () => [
-    { key: "schema", title: "数据库版本", status: "ok", detail: "state_5 v55，已验证" },
-    { key: "provider", title: "会话供应商", status: "warn", detail: "klpz 188 个，切换后在最近列表和归档里可能看不到" },
-    { key: "tmp", title: "残留临时文件", status: "warn", detail: "4 个中断写入留下的文件，共 2.6 MB" },
+    { key: "schema", title: l("Database version", "数据库版本"), status: "ok", detail: l("state_5 v55, verified", "state_5 v55，已验证") },
+    { key: "provider", title: l("Session providers", "会话供应商"), status: "warn", detail: l("188 on relay: after a switch they may not show in the recent list and archive", "relay 188 个，切换后在最近列表和归档里可能看不到") },
+    { key: "tmp", title: l("Leftover temp files", "残留临时文件"), status: "warn", detail: l("4 files left by interrupted writes, 2.6 MB in all", "4 个中断写入留下的文件，共 2.6 MB") },
   ],
   codexCleanupPreview: async () => ({ tmpCount: 4, tmpBytes: 2_711_230, logsBytes: 141_946_880, logsRows: 59930, logsOldRows: 38757, logsFreeBytes: 32_911_360, walBytes: 9_109_512, codexRunning: false }),
-  codexCleanup: async () => "（演示）已清理",
-  codexRepair: async () => "（演示）已修复",
-  codexUndoRepair: async () => "（演示）已撤销",
+  codexCleanup: async () => l("(Demo) Cleaned up", "（演示）已清理"),
+  codexRepair: async () => l("(Demo) Repaired", "（演示）已修复"),
+  codexUndoRepair: async () => l("(Demo) Undone", "（演示）已撤销"),
   revealPath: async () => undefined,
   fetchModels: async () => ["gpt-5.6-sol", "gpt-5.6-luna", "deepseek-v4-pro", "kimi-k3", "glm-5.3", "qwen3.8-max"],
   fetchModelsUrl: async () => ["deepseek-v4-pro", "kimi-k3", "glm-5.3"],
   fetchModelsLib: async () => ["glm-5", "glm-5.3", "kimi-k3"],
-  notifyStatus: async () => demoNotify,
-  notifySetConfig: async (config) => { demoNotify.config = config; demoNotify.watching = config.enabled && config.agents.length > 0 && config.channels.length > 0; return demoNotify; },
+  notifyStatus: async () => notify(),
+  notifySetConfig: async (config) => { demoNotify.config = config; demoNotify.watching = config.enabled && config.agents.length > 0 && config.channels.length > 0; return notify(); },
   notifyTest: async () => undefined,
-  notifyClearRecent: async () => { demoNotify.recent = []; return demoNotify; },
-  notifyTestSummary: async () => "（演示）修复了登录缓存问题，214 个测试全部通过；可删除 settings.json 里的旧缓存开关。",
-  wechatStatus: async () => demoWechat,
-  wechatSetEnabled: async (on) => { demoWechat.enabled = on; demoWechat.state = on ? "running" : "off"; return demoWechat; },
-  wechatLoginStart: async () => demoWechat,
+  notifyClearRecent: async () => { notifyCleared = true; return notify(); },
+  notifyTestSummary: async () => l("(Demo) Fixed the login cache bug; all 214 tests pass. The old cache switch in settings.json can go.", "（演示）修复了登录缓存问题，214 个测试全部通过；可删除 settings.json 里的旧缓存开关。"),
+  wechatStatus: async () => wechat(),
+  wechatSetEnabled: async (on) => { demoWechat.enabled = on; demoWechat.state = on ? "running" : "off"; return wechat(); },
+  wechatLoginStart: async () => wechat(),
   wechatLoginVerify: async () => undefined,
   wechatLoginCancel: async () => undefined,
   wechatStartCodex: async () => { demoWechat.codexReady = true; },
-  wechatUnbind: async () => { Object.assign(demoWechat, { bound: false, enabled: false, state: "off", botId: null, userId: null, sessions: [] }); return demoWechat; },
-  wechatSetDefaultCwd: async (path) => { demoWechat.defaultCwd = path; return demoWechat; },
-  wechatSetOptions: async (options) => { demoWechat.options = options; return demoWechat; },
+  wechatUnbind: async () => { Object.assign(demoWechat, { bound: false, enabled: false, state: "off", botId: null, userId: null, sessions: [] }); return wechat(); },
+  wechatSetDefaultCwd: async (path) => { demoWechat.defaultCwd = path; return wechat(); },
+  wechatSetOptions: async (options) => { demoWechat.options = options; return wechat(); },
   wechatLogExport: async () => "C:\\Users\\me\\Downloads\\AgentPlus-wechat-demo.txt",
   gatewayModels: async () => ["glm-5", "glm-5.3", "kimi-k3"],
   guessModels: async (_agent, ids) =>
@@ -1657,7 +1624,7 @@ const demo: typeof real = {
     const sk = (name: string, description: string, dir: string, sig = `s-${name}`, problem: string | null = null): SkillCopy => ({ id: name, name, description, dir: `${dir}/${name}`, files: 3, bytes: 12800, sig, problem });
     const roots: SkillRoot[] = [
       { path: "~/.codex/skills", kind: "own", exists: true, owner: "codex", readers: ["codex"], skills: [sk("frontend-design", "Distinctive, intentional visual design for new UI", "~/.codex/skills")] },
-      { path: "~/.agents/skills", kind: "shared", exists: true, owner: null, readers: agents.filter((a) => a !== "claude"), skills: [sk("pdf", "Read, fill and merge PDF files", "~/.agents/skills"), sk("changelog", "", "~/.agents/skills", "s-c", "（演示）SKILL.md 缺少 description")] },
+      { path: "~/.agents/skills", kind: "shared", exists: true, owner: null, readers: agents.filter((a) => a !== "claude"), skills: [sk("pdf", "Read, fill and merge PDF files", "~/.agents/skills"), sk("changelog", "", "~/.agents/skills", "s-c", l("(Demo) SKILL.md has no description", "（演示）SKILL.md 缺少 description"))] },
       { path: "~/.codex/skills/.system", kind: "builtin", exists: true, owner: null, readers: ["codex"], skills: [sk("skill-creator", "Create or update a skill", "~/.codex/skills/.system")] },
       { path: "~/.zcode/skills", kind: "own", exists: true, owner: "zcode", readers: ["zcode"], skills: [sk("frontend-design", "Frontend design (older copy)", "~/.zcode/skills", "s-old"), sk("shadcn", "Build UIs with shadcn/ui", "~/.zcode/skills")] },
     ];
@@ -1678,7 +1645,7 @@ const demo: typeof real = {
   mcpLibraryDelete: async () => undefined,
   mcpProbe: async (_source, name) => {
     await new Promise((r) => setTimeout(r, 600));
-    if (name === "github") throw new Error("（演示）服务器要求授权（401 Unauthorized）。请检查请求头；需要 OAuth 登录的服务器无法在这里测试");
+    if (name === "github") throw new Error(l("(Demo) The server requires authorization (401 Unauthorized). Check the headers; servers that need an OAuth sign-in can't be tested here", "（演示）服务器要求授权（401 Unauthorized）。请检查请求头；需要 OAuth 登录的服务器无法在这里测试"));
     return { server: `${name} 1.0.0`, protocol: "2025-06-18", tools: [{ name: "read_file", description: "Read a file" }, { name: "write_file", description: "Write a file" }, { name: "list_directory", description: "" }], ms: 842 };
   },
   mcpParse: async (text) => {
@@ -1686,8 +1653,8 @@ const demo: typeof real = {
     return Object.entries(v.mcpServers ?? {}).map(([name, d]): McpInput => ({ name, transport: d.url ? "http" : "stdio", command: d.command ?? null, args: d.args ?? [], cwd: null, url: d.url ?? null, env: [], headers: [], enabled: true }));
   },
   listBackups: async () => [
-    { id: "20260923-140512/codex", stamp: "20260923-140512", agent: "codex", reason: "应用配置", files: [{ name: "config.toml", path: "C:\\Users\\me\\.codex\\config.toml", dir: false }], bytes: 10240, restorable: true, blocked: null, blockedMissing: false },
-    { id: "20260923-131201/zcode", stamp: "20260923-131201", agent: "zcode", reason: "应用配置", files: [{ name: "provider_config.json", path: "C:\\Users\\me\\.zcode\\v2\\provider_config.json", dir: false }], bytes: 19329, restorable: true, blocked: null, blockedMissing: false },
+    { id: "20260923-140512/codex", stamp: "20260923-140512", agent: "codex", reason: l("Apply config", "应用配置"), files: [{ name: "config.toml", path: "C:\\Users\\me\\.codex\\config.toml", dir: false }], bytes: 10240, restorable: true, blocked: null, blockedMissing: false },
+    { id: "20260923-131201/zcode", stamp: "20260923-131201", agent: "zcode", reason: l("Apply config", "应用配置"), files: [{ name: "provider_config.json", path: "C:\\Users\\me\\.zcode\\v2\\provider_config.json", dir: false }], bytes: 19329, restorable: true, blocked: null, blockedMissing: false },
   ],
   backupDetail: async (id) => ({
     id, dir: `~/.agentplus/backups/${id}`, time: "2026-09-23T14:05:12+08:00",
@@ -1696,7 +1663,7 @@ const demo: typeof real = {
       path: id.endsWith("zcode") ? "C:\\Users\\me\\.zcode\\v2\\provider_config.json" : "C:\\Users\\me\\.codex\\config.toml",
       dir: false, backupBytes: 10240, currentBytes: 10388, currentModified: "2026-09-23 14:05:12", same: false, binary: false, added: 3, removed: 1, truncated: false,
       diff: [
-        { kind: "…", text: "12 行未变", old: null, new: null },
+        { kind: "…", text: l("12 unchanged lines", "12 行未变"), old: null, new: null },
         { kind: " ", text: "[model_providers.work]", old: 13, new: 13 },
         { kind: " ", text: "name = \"work\"", old: 14, new: 14 },
         { kind: "-", text: "base_url = \"https://api.example.com/v1\"", old: 15, new: null },
@@ -1704,18 +1671,18 @@ const demo: typeof real = {
         { kind: "+", text: "wire_api = \"responses\"", old: null, new: 16 },
         { kind: "+", text: "env_key = \"sk-a…9f2c\"", old: null, new: 17 },
         { kind: " ", text: "", old: 16, new: 18 },
-        { kind: "…", text: "40 行未变", old: null, new: null },
+        { kind: "…", text: l("40 unchanged lines", "40 行未变"), old: null, new: null },
       ],
     }],
   }),
-  restoreBackup: async () => "（演示）已回滚",
+  restoreBackup: async () => l("(Demo) Rolled back", "（演示）已回滚"),
   syncStatus: async () => ({ ...demoSync }),
   syncSetFolder: async (path) => { demoSync.folder = path; },
   syncHistory: async () => (demoSync.folder ? demoHistory.slice(0, demoSync.options.keep) : []),
   syncSetOptions: async (options) => { demoSync.options = options; },
   syncDeleteRecords: async (ids) => {
     for (const id of ids) demoHistory.splice(demoHistory.findIndex((h) => h.id === id), 1);
-    return `（演示）已删除 ${ids.length} 条同步记录`;
+    return l(`(Demo) Deleted ${ids.length} sync record(s)`, `（演示）已删除 ${ids.length} 条同步记录`);
   },
   syncAuto: async () => ({ outcome: "off", message: null }),
   syncExport: async () => {
@@ -1723,29 +1690,29 @@ const demo: typeof real = {
     Object.assign(demoSync, { fileExists: true, fileEncrypted: demoSync.hasPassword, filePlainKeys: !demoSync.hasPassword && demoSync.includeKeys, exportedAt, machine: "DEMO-PC" });
     for (const h of demoHistory) h.current = false;
     demoHistory.unshift({ id: `${exportedAt}.json`, exportedAt, machine: "DEMO-PC", encrypted: demoSync.hasPassword, mine: true, current: true });
-    return "（演示）已导出";
+    return l("(Demo) Exported", "（演示）已导出");
   },
   syncPreview: async () => {
-    if (demoSync.fileEncrypted && !demoSync.hasPassword) throw new Error("（演示）同步文件已加密，请先填写同步密码");
+    if (demoSync.fileEncrypted && !demoSync.hasPassword) throw new Error(l("(Demo) The sync file is encrypted: enter the sync password first", "（演示）同步文件已加密，请先填写同步密码"));
     return [
-      { agent: "library", title: "（演示）供应商库添加「Relay」", detail: "https://relay.example.com/v1 · 3 个模型 · 含密钥", ops: [], lib: { key: "lib:relay", id: null, name: "Relay", baseUrl: "https://relay.example.com/v1", api: "chat", models: ["glm-5.3"], keyFp: "0123456789" }, mcp: null, skill: null },
-      { agent: "library", title: "（演示）MCP 库添加「github」", detail: "HTTP https://api.githubcopilot.com/mcp/", ops: [], lib: null, mcp: { key: "mcp:github", name: "github", server: {} }, skill: null },
-      { agent: "library", title: "（演示）技能库添加「pdf」", detail: "Read, fill and merge PDF files · 4 个文件", ops: [], lib: null, mcp: null, skill: { key: "skill:pdf", name: "pdf", sig: "s-pdf" } },
+      { agent: "library", title: l("(Demo) Add \"Relay\" to the provider library", "（演示）供应商库添加「Relay」"), detail: l("https://relay.example.com/v1 · 3 models · with key", "https://relay.example.com/v1 · 3 个模型 · 含密钥"), ops: [], lib: { key: "lib:relay", id: null, name: "Relay", baseUrl: "https://relay.example.com/v1", api: "chat", models: ["glm-5.3"], keyFp: "0123456789" }, mcp: null, skill: null },
+      { agent: "library", title: l("(Demo) Add \"github\" to the MCP library", "（演示）MCP 库添加「github」"), detail: "HTTP https://api.githubcopilot.com/mcp/", ops: [], lib: null, mcp: { key: "mcp:github", name: "github", server: {} }, skill: null },
+      { agent: "library", title: l("(Demo) Add \"pdf\" to the skill library", "（演示）技能库添加「pdf」"), detail: l("Read, fill and merge PDF files · 4 files", "Read, fill and merge PDF files · 4 个文件"), ops: [], lib: null, mcp: null, skill: { key: "skill:pdf", name: "pdf", sig: "s-pdf" } },
     ];
   },
-  syncSetPassword: async (password) => { Object.assign(demoSync, { hasPassword: password != null }); return "（演示）已保存"; },
-  syncSaveKey: async () => "（演示）同步密钥已保存到 ~\\Documents\\AgentPlus-sync-key.txt",
+  syncSetPassword: async (password) => { Object.assign(demoSync, { hasPassword: password != null }); return l("(Demo) Saved", "（演示）已保存"); },
+  syncSaveKey: async () => l("(Demo) Sync key saved to ~\\Documents\\AgentPlus-sync-key.txt", "（演示）同步密钥已保存到 ~\\Documents\\AgentPlus-sync-key.txt"),
   syncGeneratePassword: async () => "7K3M-QX9A-2PDV-H8WN-5TGE-R4CB-M1ZF-Y6JS",
   syncSetIncludeKeys: async (on) => { demoSync.includeKeys = on; },
-  syncAdoptLibrary: async (changes) => `（演示）已更新 ${changes.length} 项`,
-  syncAdoptMcp: async (changes) => `（演示）已更新 MCP 库里的 ${changes.length} 项`,
-  syncAdoptSkills: async (changes) => `（演示）已更新技能库里的 ${changes.length} 个技能`,
+  syncAdoptLibrary: async (changes) => l(`(Demo) Updated ${changes.length} item(s)`, `（演示）已更新 ${changes.length} 项`),
+  syncAdoptMcp: async (changes) => l(`(Demo) Updated ${changes.length} item(s) in the MCP library`, `（演示）已更新 MCP 库里的 ${changes.length} 项`),
+  syncAdoptSkills: async (changes) => l(`(Demo) Updated ${changes.length} skill(s) in the skill library`, `（演示）已更新技能库里的 ${changes.length} 个技能`),
   openPath: async () => undefined,
   openUrl: async (url) => { window.open(url, "_blank"); },
   dismissFixedPrompt: async () => undefined,
   listEnvs: async () => [
-    { id: "windows", label: "本机 · Windows", detail: "C:\\Users\\me", current: demoEnv === "windows" },
-    { id: "wsl:Ubuntu", label: "WSL · Ubuntu", detail: "Codex CLI 的配置与会话；ZCode、MiMo Desktop 只在 Windows 上", current: demoEnv === "wsl:Ubuntu" },
+    { id: "windows", label: l("This PC · Windows", "本机 · Windows"), detail: "C:\\Users\\me", current: demoEnv === "windows" },
+    { id: "wsl:Ubuntu", label: "WSL · Ubuntu", detail: l("Codex CLI config and sessions; the desktop apps stay on Windows", "Codex CLI 的配置与会话；桌面应用只在 Windows 上"), current: demoEnv === "wsl:Ubuntu" },
   ],
   setEnv: async (id) => { demoEnv = id; },
   libraryList: async () => demoLib,
@@ -1758,10 +1725,10 @@ const demo: typeof real = {
       keyFp: input.apiKey ? "fp-" + input.apiKey.slice(-6) : null,
       models: input.models ?? demoLib.find((x) => x.id === input.id)?.models ?? [],
     };
-    demoLib = [...demoLib.filter((x) => x.id !== e.id), e];
+    setDemoLib([...demoLib.filter((x) => x.id !== e.id), e]);
     return e;
   },
-  libraryDelete: async (id) => { demoLib = demoLib.filter((x) => x.id !== id); },
+  libraryDelete: async (id) => { setDemoLib(demoLib.filter((x) => x.id !== id)); },
   openDataDir: async () => undefined,
   takeImports: async () => [],
   parseImportLink: async (link) => {
@@ -1776,7 +1743,7 @@ const demo: typeof real = {
       return { request: null, error: null, mcp: { servers, agents: (q("apps") ?? "").split(",").filter((a) => ["claude", "codex", "gemini", "opencode", "openclaw", "hermes"].includes(a)) as AgentId[], source: "ccswitch" } };
     }
     const endpoint = q("endpoint")?.split(",")[0].replace(/\/+$/, "");
-    if (!/^(agentplus|ccswitch):$/i.test(u.protocol) || !endpoint) throw new Error("（演示）这不是导入链接");
+    if (!/^(agentplus|ccswitch):$/i.test(u.protocol) || !endpoint) throw new Error(l("(Demo) This isn't an import link", "（演示）这不是导入链接"));
     const agent = (["claude", "codex", "gemini", "opencode", "openclaw", "hermes"].includes(app ?? "") ? app : null) as AgentId | null;
     const apiKey = q("apiKey") ?? "";
     return { mcp: null, error: null, request: {
@@ -1807,7 +1774,7 @@ const demo: typeof real = {
   })), [{
     id: "trae", name: "Trae", appFound: true, version: "3.5.78", running: false, defaultDir: "%APPDATA%\\Trae", customDir: null,
     configDir: "%APPDATA%\\Trae", configFound: true, enabled: false, manual: true,
-    note: "Trae 的自定义模型登记在账号云端，AgentPlus 无法代为写入。手动添加：Trae 设置 → 模型 → 添加模型。",
+    note: l("Trae keeps custom models in your cloud account, so AgentPlus can't write them. Add one by hand: Trae Settings → Models → Add model.", "Trae 的自定义模型登记在账号云端，AgentPlus 无法代为写入。手动添加：Trae 设置 → 模型 → 添加模型。"),
   }]),
   setAgentDir: async () => undefined,
   projectsList: async () => demoProjects,
@@ -1822,7 +1789,7 @@ const demo: typeof real = {
   pickFolder: async () => "C:\\code\\newapp",
   updateCheck: async () => {
     await sleep(800);
-    return { version: "0.2.0", current: "0.1.0", notes: "（演示）\n- 新功能：应用内更新\n- 修复若干问题", date: new Date().toISOString() };
+    return { version: "0.2.0", current: "0.1.0", notes: l("(Demo)\n- New: in-app updates\n- Assorted fixes", "（演示）\n- 新功能：应用内更新\n- 修复若干问题"), date: new Date().toISOString() };
   },
   updateInstall: async (onProgress) => {
     const total = 9_400_000;
@@ -1832,7 +1799,7 @@ const demo: typeof real = {
     }
     onProgress({ kind: "install" });
     await sleep(1000);
-    throw new Error("（演示）浏览器预览里不能安装");
+    throw new Error(l("(Demo) Can't install from the browser preview", "（演示）浏览器预览里不能安装"));
   },
   officialStatus: async () => ({ ...demoOfficial, cacheReady: demoOfficial.active && Date.now() - demoOfficialAt > 4000, cacheModels: 9 }),
   officialStart: async () => { demoOfficial.active = true; demoOfficialAt = Date.now(); return { ...demoOfficial }; },
@@ -1907,10 +1874,11 @@ const demo: typeof real = {
   testProvider: async (_a, _p, model) => {
     await sleep(700);
     return model.includes("bad")
-      ? { ok: false, status: 404, ms: 412, model, url: "http://demo/v1/responses", reply: null, error: "地址或接口类型不对，或者没有这个模型（HTTP 404）：model not found", usage: null }
+      ? { ok: false, status: 404, ms: 412, model, url: "http://demo/v1/responses", reply: null, error: l("Wrong address or API type, or no such model (HTTP 404): model not found", "地址或接口类型不对，或者没有这个模型（HTTP 404）：model not found"), usage: null }
       : { ok: true, status: 200, ms: 1234, model, url: "http://demo/v1/responses", reply: "pong", error: null, usage: [14, 3] };
   },
 };
 
-// `import.meta.env.DEV` is a build-time constant: production bundles drop the demo.
-export const api = inTauri || !import.meta.env.DEV ? real : demo;
+// Build-time constants: only dev and `--mode demo` builds keep the demo; the app's bundle drops it.
+const DEMO = import.meta.env.DEV || import.meta.env.MODE === "demo";
+export const api = inTauri || !DEMO ? real : demo;

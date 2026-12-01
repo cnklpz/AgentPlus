@@ -1,0 +1,1885 @@
+[
+  {
+    "id": "codex",
+    "name": "Codex",
+    "installed": true,
+    "version": "26.1128.2140",
+    "running": false,
+    "mode": "single",
+    "configDir": "~/.codex",
+    "files": [
+      "~/.codex/config.toml",
+      "~/.codex/models.json"
+    ],
+    "currentProvider": "openai",
+    "providers": [
+      {
+        "id": "openai",
+        "name": "OpenAI 官方",
+        "baseUrl": null,
+        "host": "ChatGPT 账号登录",
+        "apis": [
+          "Responses"
+        ],
+        "builtin": true,
+        "enabled": true,
+        "compatible": true,
+        "reason": null,
+        "models": [
+          {
+            "id": "gpt-6-astra",
+            "visible": true,
+            "readonly": true,
+            "tags": [],
+            "ctx": null,
+            "name": null,
+            "context": null,
+            "deletable": false,
+            "extra": {}
+          },
+          {
+            "id": "gpt-6-sol",
+            "visible": true,
+            "readonly": true,
+            "tags": [],
+            "ctx": null,
+            "name": null,
+            "context": null,
+            "deletable": false,
+            "extra": {}
+          },
+          {
+            "id": "gpt-6-luna",
+            "visible": true,
+            "readonly": true,
+            "tags": [],
+            "ctx": null,
+            "name": null,
+            "context": null,
+            "deletable": false,
+            "extra": {}
+          },
+          {
+            "id": "gpt-5.6-sol",
+            "visible": true,
+            "readonly": true,
+            "tags": [],
+            "ctx": null,
+            "name": null,
+            "context": null,
+            "deletable": false,
+            "extra": {}
+          }
+        ],
+        "details": [
+          {
+            "k": "认证方式",
+            "v": "ChatGPT 账号登录（~/.codex/auth.json）",
+            "mono": false
+          },
+          {
+            "k": "Fast",
+            "v": "账号登录时 Codex 原生显示",
+            "mono": false
+          },
+          {
+            "k": "配置 ID",
+            "v": "openai（内置）",
+            "mono": true
+          }
+        ],
+        "editable": false,
+        "api": "responses",
+        "hasKey": true,
+        "keyFp": null,
+        "keyHint": null,
+        "officialAuth": false,
+        "probeUrl": "https://chatgpt.com/backend-api/codex"
+      },
+      {
+        "id": "relay",
+        "name": "Relay",
+        "baseUrl": "https://relay.example.com/v1",
+        "host": "relay.example.com/v1",
+        "apis": [
+          "Responses"
+        ],
+        "builtin": false,
+        "enabled": true,
+        "compatible": true,
+        "reason": null,
+        "models": [],
+        "details": [
+          {
+            "k": "配置 ID",
+            "v": "[model_providers.relay]",
+            "mono": true
+          },
+          {
+            "k": "wire_api",
+            "v": "\"responses\"",
+            "mono": true
+          },
+          {
+            "k": "密钥",
+            "v": "环境变量 RELAY_API_KEY · 已在 ~/.codex/.env 配置",
+            "mono": false
+          },
+          {
+            "k": "Fast",
+            "v": "Codex 默认隐藏（可在「其他设置」注入显示）",
+            "mono": false
+          }
+        ],
+        "editable": true,
+        "api": "responses",
+        "hasKey": true,
+        "keyFp": "bf1cb6683a",
+        "keyHint": "••••91c2",
+        "officialAuth": false,
+        "probeUrl": null
+      },
+      {
+        "id": "openrouter",
+        "name": "OpenRouter",
+        "baseUrl": "https://openrouter.ai/api/v1",
+        "host": "openrouter.ai/api/v1",
+        "apis": [
+          "Responses"
+        ],
+        "builtin": false,
+        "enabled": true,
+        "compatible": true,
+        "reason": null,
+        "models": [],
+        "details": [
+          {
+            "k": "配置 ID",
+            "v": "[model_providers.openrouter]",
+            "mono": true
+          },
+          {
+            "k": "wire_api",
+            "v": "\"responses\"",
+            "mono": true
+          },
+          {
+            "k": "密钥",
+            "v": "环境变量 OPENROUTER_API_KEY · 已在 ~/.codex/.env 配置",
+            "mono": false
+          },
+          {
+            "k": "Fast",
+            "v": "Codex 默认隐藏（可在「其他设置」注入显示）",
+            "mono": false
+          }
+        ],
+        "editable": true,
+        "api": "responses",
+        "hasKey": true,
+        "keyFp": "8f7532de0b",
+        "keyHint": "••••08d4",
+        "officialAuth": false,
+        "probeUrl": null
+      }
+    ],
+    "catalog": [
+      {
+        "id": "gpt-6-astra",
+        "visible": true,
+        "readonly": false,
+        "tags": [],
+        "ctx": "1M",
+        "name": "GPT-6 Astra",
+        "context": 1050000,
+        "deletable": false,
+        "extra": {
+          "/input_modalities": [
+            "text",
+            "image"
+          ]
+        }
+      },
+      {
+        "id": "gpt-6-sol",
+        "visible": true,
+        "readonly": false,
+        "tags": [],
+        "ctx": "400K",
+        "name": "GPT-6 Sol",
+        "context": 400000,
+        "deletable": false,
+        "extra": {
+          "/input_modalities": [
+            "text",
+            "image"
+          ]
+        }
+      },
+      {
+        "id": "gpt-6-luna",
+        "visible": true,
+        "readonly": false,
+        "tags": [],
+        "ctx": "400K",
+        "name": "GPT-6 Luna",
+        "context": 400000,
+        "deletable": false,
+        "extra": {
+          "/input_modalities": [
+            "text",
+            "image"
+          ]
+        }
+      },
+      {
+        "id": "gpt-5.6-sol",
+        "visible": true,
+        "readonly": false,
+        "tags": [],
+        "ctx": "400K",
+        "name": "GPT-5.6 Sol",
+        "context": 400000,
+        "deletable": false,
+        "extra": {
+          "/input_modalities": [
+            "text",
+            "image"
+          ]
+        }
+      },
+      {
+        "id": "codex-auto-review",
+        "visible": false,
+        "readonly": false,
+        "tags": [],
+        "ctx": "272K",
+        "name": "Codex Auto Review",
+        "context": 272000,
+        "deletable": false,
+        "extra": {}
+      }
+    ],
+    "catalogFile": "~/.codex/models.json",
+    "settings": [
+      {
+        "key": "fixed_id",
+        "group": "供应商切换",
+        "label": "固定供应商 ID（推荐开启）",
+        "desc": "开启后 model_provider 固定为 agentplus，切换供应商只改它的地址和密钥，会话不会因为切换而从 Codex 的最近列表和归档里消失。开启时会把当前供应商复制过去；关闭时 model_provider 改回当前供应商。",
+        "kind": "bool",
+        "value": false,
+        "options": [],
+        "hints": [],
+        "excludes": []
+      },
+      {
+        "key": "fast_inject",
+        "group": "Fast",
+        "label": "在 Codex 中显示 Fast",
+        "desc": "Codex 只在 ChatGPT 账号登录时显示 Fast，用自定义供应商会被隐藏。开启后，通过 AgentPlus 重启 Codex 时会带调试端口启动，并在界面加载时去掉这条限制。",
+        "kind": "bool",
+        "value": false,
+        "options": [],
+        "hints": [],
+        "excludes": []
+      },
+      {
+        "key": "fast_default",
+        "group": "Fast",
+        "label": "默认使用 Fast",
+        "desc": "写入 service_tier = \"priority\"（与 Codex 自己切换 Fast 时写入的值相同）。供应商需要支持 priority 档位。",
+        "kind": "bool",
+        "value": false,
+        "options": [],
+        "hints": [],
+        "excludes": []
+      },
+      {
+        "key": "fast_cli",
+        "group": "Fast",
+        "label": "Codex CLI 状态栏显示 fast-mode",
+        "desc": "CLI 与桌面版共用配置，在 [tui].status_line 里追加 fast-mode。",
+        "kind": "bool",
+        "value": false,
+        "options": [],
+        "hints": [],
+        "excludes": []
+      },
+      {
+        "key": "efforts",
+        "group": "推理强度",
+        "label": "选择器里可选的推理强度",
+        "desc": "勾选的档位会出现在 Codex 桌面版的推理强度菜单里（[desktop] enabled-reasoning-efforts）。模型不支持的档位不会显示。",
+        "kind": "chips",
+        "value": [
+          "low",
+          "medium",
+          "high",
+          "xhigh"
+        ],
+        "options": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "persistent",
+          "ultra",
+          "max"
+        ],
+        "hints": [
+          "回复最快，推理较浅",
+          "速度和深度平衡，适合日常任务",
+          "推理更深，适合复杂问题",
+          "比 high 更深的推理",
+          "持久模式：做完请求后继续主动做后续有用的工作，直到没有可做的",
+          "最高推理，并自动把任务拆给子代理（部分模型支持）",
+          "最高推理深度，适合最难的问题"
+        ],
+        "excludes": []
+      },
+      {
+        "key": "full_names",
+        "group": "界面",
+        "label": "显示完整模型名",
+        "desc": "Codex 只在 ChatGPT 账号登录时显示完整模型名，用自定义供应商会去掉「GPT-」前缀（GPT-6 Sol 显示成 6 Sol）。开启后，通过 AgentPlus 重启 Codex 时会带调试端口启动，并在界面加载时关掉这个缩写。",
+        "kind": "bool",
+        "value": false,
+        "options": [],
+        "hints": [],
+        "excludes": [
+          "short_names"
+        ]
+      },
+      {
+        "key": "quota_unlock",
+        "group": "官方登录混用",
+        "label": "ChatGPT 额度用完后仍可发送",
+        "desc": "用 ChatGPT 账号登录时，账号额度用完后 Codex 会禁用发送按钮，即使开启了官方登录混用、请求其实发往中转站。开启后，通过 AgentPlus 重启 Codex 时会带调试端口启动，并在界面加载时去掉这条限制（额度提示横幅用下一项隐藏）。",
+        "kind": "bool",
+        "value": false,
+        "options": [],
+        "hints": [],
+        "excludes": []
+      },
+      {
+        "key": "hide_usage_banner",
+        "group": "官方登录混用",
+        "label": "隐藏用量提示横幅",
+        "desc": "用 ChatGPT 账号登录时，输入框上方会显示这个账号的额度横幅（「Codex 和工作使用额度已用完」、即将用完的提醒、升级和重置使用量按钮），与中转站的额度无关。开启后，通过 AgentPlus 重启 Codex 时会带调试端口启动，并在界面加载时去掉这些横幅。",
+        "kind": "bool",
+        "value": false,
+        "options": [],
+        "hints": [],
+        "excludes": []
+      },
+      {
+        "key": "short_names",
+        "group": "官方登录混用",
+        "label": "模型名省略 GPT- 前缀",
+        "desc": "用 ChatGPT 账号登录时 Codex 显示完整模型名（GPT-6 Sol），用自定义供应商则会去掉「GPT-」前缀（6 Sol）。开启后，通过 AgentPlus 重启 Codex 时会带调试端口启动，在官方登录混用下也像自定义供应商那样省略前缀。",
+        "kind": "bool",
+        "value": false,
+        "options": [],
+        "hints": [],
+        "excludes": [
+          "full_names"
+        ]
+      },
+      {
+        "key": "smooth_scroll",
+        "group": "界面",
+        "label": "滚动优化",
+        "desc": "Codex 给每个按钮都单独申请了一个合成层（长对话里有几百个），滚动会卡顿。开启后，通过 AgentPlus 重启 Codex 时会带调试端口启动，并在界面加载时去掉这些图层。想再少一些动画，再打开下面的「减少动态效果」，此项还会一并停掉加载条的闪烁。",
+        "kind": "bool",
+        "value": false,
+        "options": [],
+        "hints": [],
+        "excludes": []
+      },
+      {
+        "key": "reduced_motion",
+        "group": "界面",
+        "label": "减少动态效果",
+        "desc": "[desktop] reduced-motion-preference，与 Codex「设置 → 常规 → 外观」里的「减少动态效果」相同。开启后停掉转圈图标和加载闪光，否则任务运行时 Codex 每一帧都要重绘；跟随系统则按 Windows 的动画效果设置。",
+        "kind": "select",
+        "value": "system",
+        "options": [
+          "system",
+          "on",
+          "off"
+        ],
+        "hints": [
+          "跟随系统",
+          "开启",
+          "关闭"
+        ],
+        "excludes": []
+      },
+      {
+        "key": "ctx_usage",
+        "group": "界面",
+        "label": "显示上下文用量",
+        "desc": "[desktop] show-context-window-usage",
+        "kind": "bool",
+        "value": true,
+        "options": [],
+        "hints": [],
+        "excludes": []
+      },
+      {
+        "key": "plain",
+        "group": "界面",
+        "label": "纯文本输入框",
+        "desc": "[desktop] composerPlainTextMode",
+        "kind": "bool",
+        "value": false,
+        "options": [],
+        "hints": [],
+        "excludes": []
+      },
+      {
+        "key": "auto_restart",
+        "group": "AgentPlus",
+        "label": "应用后自动重启 Codex",
+        "desc": "写入配置后自动重启，让改动马上生效（没在运行时不会启动它）。Codex 开启了 Fast 注入时会一并注入。",
+        "kind": "bool",
+        "value": false,
+        "options": [],
+        "hints": [],
+        "excludes": []
+      }
+    ],
+    "current": [
+      {
+        "k": "model_provider",
+        "v": "\"openai\"",
+        "mono": true
+      },
+      {
+        "k": "固定 ID",
+        "v": "未开启",
+        "mono": false
+      },
+      {
+        "k": "base_url",
+        "v": "ChatGPT 账号",
+        "mono": true
+      },
+      {
+        "k": "官方登录混用",
+        "v": "未开启",
+        "mono": false
+      },
+      {
+        "k": "model",
+        "v": "gpt-6-sol",
+        "mono": true
+      },
+      {
+        "k": "service_tier",
+        "v": "\"default\"",
+        "mono": true
+      },
+      {
+        "k": "Fast 选项",
+        "v": "官方账号可见",
+        "mono": false
+      },
+      {
+        "k": "模型目录",
+        "v": "4/5 可见",
+        "mono": true
+      },
+      {
+        "k": "推理强度",
+        "v": "low medium high xhigh",
+        "mono": true
+      }
+    ],
+    "currentModel": "gpt-6-sol",
+    "notes": [],
+    "readonly": false,
+    "fixedPending": false,
+    "fixedPrompt": false,
+    "restartable": true,
+    "modelFields": [
+      {
+        "key": "/input_modalities",
+        "gid": "io",
+        "group": "输入能力",
+        "label": "可以读取",
+        "desc": "input_modalities：不含图片时，Codex 不会把截图和图片附件发给这个模型；不设置时按文本 + 图片。",
+        "kind": "chips",
+        "options": [
+          "text",
+          "image",
+          "audio"
+        ],
+        "hints": [
+          "文本",
+          "图片",
+          "音频"
+        ],
+        "caps": []
+      },
+      {
+        "key": "/default_reasoning_level",
+        "gid": "gen",
+        "group": "生成",
+        "label": "默认思考强度",
+        "desc": "default_reasoning_level：新会话默认用的思考强度，要在这个模型支持的档位里（supported_reasoning_levels）。",
+        "kind": "select",
+        "options": [
+          "none",
+          "minimal",
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max",
+          "ultra"
+        ],
+        "hints": [
+          "none",
+          "minimal",
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max",
+          "ultra"
+        ],
+        "caps": []
+      },
+      {
+        "key": "service_tiers",
+        "gid": "gen",
+        "group": "生成",
+        "label": "速度模式",
+        "desc": "service_tiers：Codex 为这个模型提供的速度模式；选中后每个请求会带上 service_tier = \"priority\"（Fast）或 \"ultrafast\"。需要上游支持这个档位，否则请求可能报错或仍按标准速度。不设置 = 只有标准速度。",
+        "kind": "chips",
+        "options": [
+          "priority",
+          "ultrafast"
+        ],
+        "hints": [
+          "Fast",
+          "Ultrafast"
+        ],
+        "caps": []
+      }
+    ],
+    "launch": null,
+    "webUi": false,
+    "plugins": [],
+    "issues": [],
+    "signIn": "none",
+    "accountOnly": false
+  },
+  {
+    "id": "claude",
+    "name": "Claude Code",
+    "installed": true,
+    "version": "2.3.4",
+    "running": false,
+    "mode": "single",
+    "configDir": "~/.claude",
+    "files": [
+      "~/.claude/settings.json"
+    ],
+    "currentProvider": "deepseek",
+    "providers": [
+      {
+        "id": "official",
+        "name": "Claude 官方账号",
+        "baseUrl": null,
+        "host": "Claude.ai / Console 登录",
+        "apis": [
+          "Anthropic"
+        ],
+        "builtin": true,
+        "enabled": true,
+        "compatible": true,
+        "reason": null,
+        "models": [],
+        "details": [
+          {
+            "k": "认证方式",
+            "v": "claude 登录（~/.claude/.credentials.json）",
+            "mono": false
+          },
+          {
+            "k": "说明",
+            "v": "不设置 ANTHROPIC_BASE_URL 等环境变量，用官方账号和官方模型",
+            "mono": false
+          }
+        ],
+        "editable": false,
+        "api": "anthropic",
+        "hasKey": true,
+        "keyFp": null,
+        "keyHint": null,
+        "officialAuth": false,
+        "probeUrl": "https://api.anthropic.com/v1"
+      },
+      {
+        "id": "deepseek",
+        "name": "DeepSeek",
+        "baseUrl": "https://api.deepseek.com/anthropic",
+        "host": "api.deepseek.com/anthropic",
+        "apis": [
+          "Anthropic"
+        ],
+        "builtin": false,
+        "enabled": true,
+        "compatible": true,
+        "reason": null,
+        "models": [
+          {
+            "id": "deepseek-v4-pro",
+            "visible": true,
+            "readonly": false,
+            "tags": [],
+            "ctx": null,
+            "name": null,
+            "context": null,
+            "deletable": true,
+            "extra": {}
+          },
+          {
+            "id": "deepseek-v4-flash",
+            "visible": true,
+            "readonly": false,
+            "tags": [],
+            "ctx": null,
+            "name": null,
+            "context": null,
+            "deletable": true,
+            "extra": {}
+          }
+        ],
+        "details": [
+          {
+            "k": "地址",
+            "v": "https://api.deepseek.com/anthropic",
+            "mono": true
+          },
+          {
+            "k": "密钥",
+            "v": "ANTHROPIC_AUTH_TOKEN · ••••a7c1",
+            "mono": false
+          },
+          {
+            "k": "保存位置",
+            "v": "AgentPlus 配置档（切换时写入 settings.json 的 env）",
+            "mono": false
+          }
+        ],
+        "editable": true,
+        "api": "anthropic",
+        "hasKey": true,
+        "keyFp": "c826357c58",
+        "keyHint": "••••a7c1",
+        "officialAuth": false,
+        "probeUrl": null
+      },
+      {
+        "id": "kimi",
+        "name": "Kimi",
+        "baseUrl": "https://api.moonshot.cn/anthropic",
+        "host": "api.moonshot.cn/anthropic",
+        "apis": [
+          "Anthropic"
+        ],
+        "builtin": false,
+        "enabled": true,
+        "compatible": true,
+        "reason": null,
+        "models": [
+          {
+            "id": "kimi-k3",
+            "visible": true,
+            "readonly": false,
+            "tags": [],
+            "ctx": null,
+            "name": null,
+            "context": null,
+            "deletable": true,
+            "extra": {}
+          },
+          {
+            "id": "kimi-k3-turbo",
+            "visible": true,
+            "readonly": false,
+            "tags": [],
+            "ctx": null,
+            "name": null,
+            "context": null,
+            "deletable": true,
+            "extra": {}
+          }
+        ],
+        "details": [
+          {
+            "k": "地址",
+            "v": "https://api.moonshot.cn/anthropic",
+            "mono": true
+          },
+          {
+            "k": "密钥",
+            "v": "ANTHROPIC_AUTH_TOKEN · ••••55e0",
+            "mono": false
+          },
+          {
+            "k": "保存位置",
+            "v": "AgentPlus 配置档（切换时写入 settings.json 的 env）",
+            "mono": false
+          }
+        ],
+        "editable": true,
+        "api": "anthropic",
+        "hasKey": true,
+        "keyFp": "2837e8ebe7",
+        "keyHint": "••••55e0",
+        "officialAuth": false,
+        "probeUrl": null
+      },
+      {
+        "id": "glm",
+        "name": "GLM",
+        "baseUrl": "https://open.bigmodel.cn/api/anthropic",
+        "host": "open.bigmodel.cn/api/anthropic",
+        "apis": [
+          "Anthropic"
+        ],
+        "builtin": false,
+        "enabled": true,
+        "compatible": true,
+        "reason": null,
+        "models": [
+          {
+            "id": "glm-5.3",
+            "visible": true,
+            "readonly": false,
+            "tags": [],
+            "ctx": null,
+            "name": null,
+            "context": null,
+            "deletable": true,
+            "extra": {}
+          },
+          {
+            "id": "glm-5-air",
+            "visible": true,
+            "readonly": false,
+            "tags": [],
+            "ctx": null,
+            "name": null,
+            "context": null,
+            "deletable": true,
+            "extra": {}
+          }
+        ],
+        "details": [
+          {
+            "k": "地址",
+            "v": "https://open.bigmodel.cn/api/anthropic",
+            "mono": true
+          },
+          {
+            "k": "密钥",
+            "v": "ANTHROPIC_AUTH_TOKEN · ••••3e17",
+            "mono": false
+          },
+          {
+            "k": "保存位置",
+            "v": "AgentPlus 配置档（切换时写入 settings.json 的 env）",
+            "mono": false
+          }
+        ],
+        "editable": true,
+        "api": "anthropic",
+        "hasKey": true,
+        "keyFp": "1ff67d5ecf",
+        "keyHint": "••••3e17",
+        "officialAuth": false,
+        "probeUrl": null
+      }
+    ],
+    "catalog": null,
+    "catalogFile": null,
+    "settings": [
+      {
+        "key": "coauthor",
+        "group": "Claude Code",
+        "label": "提交里署名 Claude",
+        "desc": "includeCoAuthoredBy：git 提交信息末尾加 Co-Authored-By: Claude",
+        "kind": "bool",
+        "value": true,
+        "options": [],
+        "hints": [],
+        "excludes": []
+      },
+      {
+        "key": "quiet",
+        "group": "Claude Code",
+        "label": "关闭非必要网络请求",
+        "desc": "env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = 1：不发遥测、错误报告和自动更新检查（用中转时推荐）",
+        "kind": "bool",
+        "value": false,
+        "options": [],
+        "hints": [],
+        "excludes": []
+      }
+    ],
+    "current": [
+      {
+        "k": "供应商",
+        "v": "DeepSeek",
+        "mono": false
+      },
+      {
+        "k": "ANTHROPIC_BASE_URL",
+        "v": "https://api.deepseek.com/anthropic",
+        "mono": true
+      }
+    ],
+    "currentModel": null,
+    "notes": [],
+    "readonly": false,
+    "fixedPending": false,
+    "fixedPrompt": false,
+    "restartable": false,
+    "modelFields": [],
+    "launch": null,
+    "webUi": false,
+    "plugins": [],
+    "issues": [],
+    "signIn": null,
+    "accountOnly": false
+  },
+  {
+    "id": "opencode",
+    "name": "OpenCode",
+    "installed": true,
+    "version": "1.4.2",
+    "running": false,
+    "mode": "multi",
+    "configDir": "~/.config/opencode",
+    "files": [
+      "~/.config/opencode/opencode.json",
+      "~/.local/share/opencode/auth.json"
+    ],
+    "currentProvider": null,
+    "providers": [
+      {
+        "id": "deepseek",
+        "name": "DeepSeek",
+        "baseUrl": "https://api.deepseek.com/v1",
+        "host": "api.deepseek.com/v1",
+        "apis": [
+          "Chat"
+        ],
+        "builtin": false,
+        "enabled": true,
+        "compatible": true,
+        "reason": null,
+        "models": [
+          {
+            "id": "deepseek-v4-pro",
+            "visible": true,
+            "readonly": false,
+            "tags": [],
+            "ctx": "1M",
+            "name": null,
+            "context": 1000000,
+            "deletable": true,
+            "extra": {
+              "/limit/output": 393216,
+              "/modalities/input": [
+                "text"
+              ],
+              "/reasoning": true
+            }
+          },
+          {
+            "id": "deepseek-v4-flash",
+            "visible": true,
+            "readonly": false,
+            "tags": [],
+            "ctx": "1M",
+            "name": null,
+            "context": 1000000,
+            "deletable": true,
+            "extra": {
+              "/attachment": true,
+              "/limit/output": 393216,
+              "/modalities/input": [
+                "text",
+                "image"
+              ],
+              "/reasoning": true
+            }
+          }
+        ],
+        "details": [
+          {
+            "k": "配置 ID",
+            "v": "provider.deepseek",
+            "mono": true
+          },
+          {
+            "k": "npm",
+            "v": "@ai-sdk/openai-compatible",
+            "mono": true
+          },
+          {
+            "k": "密钥",
+            "v": "API Key · 保存在 auth.json",
+            "mono": false
+          },
+          {
+            "k": "状态",
+            "v": "已启用",
+            "mono": false
+          }
+        ],
+        "editable": true,
+        "api": "chat",
+        "hasKey": true,
+        "keyFp": "c826357c58",
+        "keyHint": "••••a7c1",
+        "officialAuth": false,
+        "probeUrl": null
+      },
+      {
+        "id": "kimi",
+        "name": "Kimi",
+        "baseUrl": "https://api.moonshot.cn/v1",
+        "host": "api.moonshot.cn/v1",
+        "apis": [
+          "Chat"
+        ],
+        "builtin": false,
+        "enabled": true,
+        "compatible": true,
+        "reason": null,
+        "models": [
+          {
+            "id": "kimi-k3",
+            "visible": true,
+            "readonly": false,
+            "tags": [],
+            "ctx": "1M",
+            "name": null,
+            "context": 1048576,
+            "deletable": true,
+            "extra": {
+              "/attachment": true,
+              "/limit/output": 1048576,
+              "/modalities/input": [
+                "text",
+                "image",
+                "video"
+              ],
+              "/reasoning": true
+            }
+          },
+          {
+            "id": "kimi-k3-turbo",
+            "visible": true,
+            "readonly": false,
+            "tags": [],
+            "ctx": "1M",
+            "name": null,
+            "context": 1048576,
+            "deletable": true,
+            "extra": {
+              "/attachment": true,
+              "/limit/output": 1048576,
+              "/modalities/input": [
+                "text",
+                "image",
+                "video"
+              ],
+              "/reasoning": true
+            }
+          }
+        ],
+        "details": [
+          {
+            "k": "配置 ID",
+            "v": "provider.kimi",
+            "mono": true
+          },
+          {
+            "k": "npm",
+            "v": "@ai-sdk/openai-compatible",
+            "mono": true
+          },
+          {
+            "k": "密钥",
+            "v": "API Key · 保存在 auth.json",
+            "mono": false
+          },
+          {
+            "k": "状态",
+            "v": "已启用",
+            "mono": false
+          }
+        ],
+        "editable": true,
+        "api": "chat",
+        "hasKey": true,
+        "keyFp": "2837e8ebe7",
+        "keyHint": "••••55e0",
+        "officialAuth": false,
+        "probeUrl": null
+      },
+      {
+        "id": "openrouter",
+        "name": "OpenRouter",
+        "baseUrl": "https://openrouter.ai/api/v1",
+        "host": "openrouter.ai/api/v1",
+        "apis": [
+          "Chat"
+        ],
+        "builtin": false,
+        "enabled": true,
+        "compatible": true,
+        "reason": null,
+        "models": [
+          {
+            "id": "anthropic/claude-sonnet-5.5",
+            "visible": true,
+            "readonly": false,
+            "tags": [],
+            "ctx": null,
+            "name": null,
+            "context": null,
+            "deletable": true,
+            "extra": {}
+          },
+          {
+            "id": "google/gemini-3-pro",
+            "visible": true,
+            "readonly": false,
+            "tags": [],
+            "ctx": null,
+            "name": null,
+            "context": null,
+            "deletable": true,
+            "extra": {}
+          },
+          {
+            "id": "qwen/qwen3.8-max",
+            "visible": true,
+            "readonly": false,
+            "tags": [],
+            "ctx": "1M",
+            "name": null,
+            "context": 1000000,
+            "deletable": true,
+            "extra": {
+              "/attachment": true,
+              "/limit/output": 131072,
+              "/modalities/input": [
+                "text",
+                "image",
+                "pdf",
+                "video"
+              ],
+              "/reasoning": true
+            }
+          }
+        ],
+        "details": [
+          {
+            "k": "配置 ID",
+            "v": "provider.openrouter",
+            "mono": true
+          },
+          {
+            "k": "npm",
+            "v": "@ai-sdk/openai-compatible",
+            "mono": true
+          },
+          {
+            "k": "密钥",
+            "v": "API Key · 保存在 auth.json",
+            "mono": false
+          },
+          {
+            "k": "状态",
+            "v": "已启用",
+            "mono": false
+          }
+        ],
+        "editable": true,
+        "api": "chat",
+        "hasKey": true,
+        "keyFp": "8f7532de0b",
+        "keyHint": "••••08d4",
+        "officialAuth": false,
+        "probeUrl": null
+      }
+    ],
+    "catalog": null,
+    "catalogFile": null,
+    "settings": [
+      {
+        "key": "model",
+        "group": "模型",
+        "label": "默认模型",
+        "desc": "provider/model 格式，OpenCode 启动时默认选中它",
+        "kind": "text",
+        "value": "",
+        "options": [
+          "deepseek/deepseek-v4-pro",
+          "deepseek/deepseek-v4-flash",
+          "kimi/kimi-k3",
+          "kimi/kimi-k3-turbo",
+          "openrouter/anthropic/claude-sonnet-5.5",
+          "openrouter/google/gemini-3-pro",
+          "openrouter/qwen/qwen3.8-max"
+        ],
+        "hints": [],
+        "excludes": []
+      },
+      {
+        "key": "small_model",
+        "group": "模型",
+        "label": "小模型",
+        "desc": "生成会话标题等轻量任务用的模型，provider/model 格式",
+        "kind": "text",
+        "value": "",
+        "options": [
+          "deepseek/deepseek-v4-pro",
+          "deepseek/deepseek-v4-flash",
+          "kimi/kimi-k3",
+          "kimi/kimi-k3-turbo",
+          "openrouter/anthropic/claude-sonnet-5.5",
+          "openrouter/google/gemini-3-pro",
+          "openrouter/qwen/qwen3.8-max"
+        ],
+        "hints": [],
+        "excludes": []
+      },
+      {
+        "key": "default_agent",
+        "group": "模型",
+        "label": "默认 Agent",
+        "desc": "启动时使用的主 Agent，OpenCode 默认是 build",
+        "kind": "text",
+        "value": "",
+        "options": [
+          "build",
+          "plan"
+        ],
+        "hints": [],
+        "excludes": []
+      },
+      {
+        "key": "enabled_providers",
+        "group": "供应商",
+        "label": "只加载这些供应商",
+        "desc": "都不选＝不限制；选了之后只有这些供应商会出现在 OpenCode 里（停用列表优先）",
+        "kind": "chips",
+        "value": [],
+        "options": [
+          "deepseek",
+          "kimi",
+          "openrouter"
+        ],
+        "hints": [],
+        "excludes": []
+      },
+      {
+        "key": "share",
+        "group": "行为",
+        "label": "会话分享",
+        "desc": "share：会话能否分享成公开链接",
+        "kind": "select",
+        "value": "manual",
+        "options": [
+          "manual",
+          "auto",
+          "disabled"
+        ],
+        "hints": [
+          "手动分享",
+          "自动分享",
+          "禁止分享"
+        ],
+        "excludes": []
+      },
+      {
+        "key": "autoupdate",
+        "group": "行为",
+        "label": "自动更新",
+        "desc": "autoupdate：启动时检查新版本",
+        "kind": "select",
+        "value": "true",
+        "options": [
+          "true",
+          "notify",
+          "false"
+        ],
+        "hints": [
+          "自动下载更新",
+          "只提醒",
+          "不检查"
+        ],
+        "excludes": []
+      },
+      {
+        "key": "snapshot",
+        "group": "行为",
+        "label": "改动快照",
+        "desc": "snapshot：记录文件改动，支持 /undo 撤销；很大的仓库可以关掉提速",
+        "kind": "bool",
+        "value": true,
+        "options": [],
+        "hints": [],
+        "excludes": []
+      },
+      {
+        "key": "compaction.auto",
+        "group": "行为",
+        "label": "自动压缩上下文",
+        "desc": "compaction.auto：上下文快满时自动压缩会话",
+        "kind": "bool",
+        "value": true,
+        "options": [],
+        "hints": [],
+        "excludes": []
+      },
+      {
+        "key": "compaction.prune",
+        "group": "行为",
+        "label": "清理旧工具输出",
+        "desc": "compaction.prune：压缩时删掉较早的工具输出，省 token",
+        "kind": "bool",
+        "value": false,
+        "options": [],
+        "hints": [],
+        "excludes": []
+      },
+      {
+        "key": "username",
+        "group": "行为",
+        "label": "显示的用户名",
+        "desc": "username：会话里显示的名字，留空用系统用户名",
+        "kind": "text",
+        "value": "",
+        "options": [],
+        "hints": [],
+        "excludes": []
+      },
+      {
+        "key": "permission.edit",
+        "group": "权限",
+        "label": "修改文件",
+        "desc": "permission.edit：edit / write / patch 等改文件的工具",
+        "kind": "select",
+        "value": "allow",
+        "options": [
+          "allow",
+          "ask",
+          "deny"
+        ],
+        "hints": [
+          "允许",
+          "每次询问",
+          "禁止"
+        ],
+        "excludes": []
+      },
+      {
+        "key": "permission.bash",
+        "group": "权限",
+        "label": "执行命令",
+        "desc": "permission.bash：运行 shell 命令",
+        "kind": "select",
+        "value": "allow",
+        "options": [
+          "allow",
+          "ask",
+          "deny"
+        ],
+        "hints": [
+          "允许",
+          "每次询问",
+          "禁止"
+        ],
+        "excludes": []
+      },
+      {
+        "key": "permission.webfetch",
+        "group": "权限",
+        "label": "抓取网页",
+        "desc": "permission.webfetch：读取 URL 内容",
+        "kind": "select",
+        "value": "allow",
+        "options": [
+          "allow",
+          "ask",
+          "deny"
+        ],
+        "hints": [
+          "允许",
+          "每次询问",
+          "禁止"
+        ],
+        "excludes": []
+      },
+      {
+        "key": "permission.external_directory",
+        "group": "权限",
+        "label": "访问项目外目录",
+        "desc": "permission.external_directory：读写工作目录以外的文件",
+        "kind": "select",
+        "value": "allow",
+        "options": [
+          "allow",
+          "ask",
+          "deny"
+        ],
+        "hints": [
+          "允许",
+          "每次询问",
+          "禁止"
+        ],
+        "excludes": []
+      },
+      {
+        "key": "instructions",
+        "group": "指令与文件",
+        "label": "额外指令文件",
+        "desc": "instructions：每行一个路径或 glob（如 CONTRIBUTING.md、docs/*.md），内容会加进系统提示",
+        "kind": "list",
+        "value": [],
+        "options": [],
+        "hints": [],
+        "excludes": []
+      },
+      {
+        "key": "watcher.ignore",
+        "group": "指令与文件",
+        "label": "文件监视忽略",
+        "desc": "watcher.ignore：每行一个 glob（如 node_modules/**、dist/**）",
+        "kind": "list",
+        "value": [],
+        "options": [],
+        "hints": [],
+        "excludes": []
+      }
+    ],
+    "current": [
+      {
+        "k": "自定义供应商",
+        "v": "DeepSeek、Kimi、OpenRouter",
+        "mono": false
+      },
+      {
+        "k": "默认模型",
+        "v": "-",
+        "mono": true
+      },
+      {
+        "k": "小模型",
+        "v": "-",
+        "mono": true
+      },
+      {
+        "k": "可见模型",
+        "v": "7 个",
+        "mono": false
+      },
+      {
+        "k": "配置文件",
+        "v": "~/.config/opencode/opencode.json",
+        "mono": true
+      }
+    ],
+    "currentModel": null,
+    "notes": [],
+    "readonly": false,
+    "fixedPending": false,
+    "fixedPrompt": false,
+    "restartable": false,
+    "modelFields": [
+      {
+        "key": "/modalities/input",
+        "gid": "io",
+        "group": "输入能力",
+        "label": "可以读取",
+        "desc": "modalities.input：模型接受的输入类型。不设置时按 OpenCode 自带的模型信息，自定义模型一般只当作文本。",
+        "kind": "chips",
+        "options": [
+          "text",
+          "image",
+          "pdf",
+          "video",
+          "audio"
+        ],
+        "hints": [
+          "文本",
+          "图片",
+          "PDF",
+          "视频",
+          "音频"
+        ],
+        "caps": []
+      },
+      {
+        "key": "/attachment",
+        "gid": "io",
+        "group": "输入能力",
+        "label": "允许附件",
+        "desc": "attachment：能在对话里附加文件（图片、PDF 等）。",
+        "kind": "bool",
+        "options": [],
+        "hints": [],
+        "caps": [
+          "允许附件"
+        ]
+      },
+      {
+        "key": "/reasoning",
+        "gid": "gen",
+        "group": "生成",
+        "label": "推理模型",
+        "desc": "reasoning：模型会输出思考过程。",
+        "kind": "bool",
+        "options": [],
+        "hints": [],
+        "caps": []
+      },
+      {
+        "key": "/tool_call",
+        "gid": "gen",
+        "group": "生成",
+        "label": "工具调用",
+        "desc": "tool_call：支持函数/工具调用；关掉后 OpenCode 不会给它工具。",
+        "kind": "bool",
+        "options": [],
+        "hints": [],
+        "caps": []
+      },
+      {
+        "key": "/temperature",
+        "gid": "gen",
+        "group": "生成",
+        "label": "支持 temperature",
+        "desc": "temperature：请求里可以带温度参数。",
+        "kind": "bool",
+        "options": [],
+        "hints": [],
+        "caps": []
+      },
+      {
+        "key": "/limit/output",
+        "gid": "gen",
+        "group": "生成",
+        "label": "最大输出",
+        "desc": "limit.output：单次回复最多多少 token。OpenCode 要求上下文和最大输出一起写，只填一个时另一个按默认补上（输出 32000、上下文 128000）。",
+        "kind": "number",
+        "options": [],
+        "hints": [],
+        "caps": []
+      }
+    ],
+    "launch": null,
+    "webUi": false,
+    "plugins": [],
+    "issues": [],
+    "signIn": null,
+    "accountOnly": false
+  },
+  {
+    "id": "gemini",
+    "name": "Gemini CLI",
+    "installed": true,
+    "version": "0.31.0",
+    "running": false,
+    "mode": "single",
+    "configDir": "~/.gemini",
+    "files": [
+      "~/.gemini/settings.json",
+      "~/.gemini/.env"
+    ],
+    "currentProvider": "google",
+    "providers": [
+      {
+        "id": "google",
+        "name": "Google 账号登录",
+        "baseUrl": null,
+        "host": "Google 账号（oauth-personal）",
+        "apis": [
+          "Gemini"
+        ],
+        "builtin": true,
+        "enabled": true,
+        "compatible": true,
+        "reason": null,
+        "models": [],
+        "details": [
+          {
+            "k": "认证方式",
+            "v": "security.auth.selectedType = oauth-personal（凭据在 ~/.gemini/oauth_creds.json）",
+            "mono": false
+          },
+          {
+            "k": "说明",
+            "v": "不设置 GOOGLE_GEMINI_BASE_URL / GEMINI_API_KEY，用 Google 账号和官方模型",
+            "mono": false
+          }
+        ],
+        "editable": false,
+        "api": "gemini",
+        "hasKey": true,
+        "keyFp": null,
+        "keyHint": null,
+        "officialAuth": false,
+        "probeUrl": "https://cloudcode-pa.googleapis.com/v1internal"
+      }
+    ],
+    "catalog": null,
+    "catalogFile": null,
+    "settings": [
+      {
+        "key": "autoupdate",
+        "group": "Gemini CLI",
+        "label": "自动更新",
+        "desc": "general.enableAutoUpdate：启动时自动更新 Gemini CLI",
+        "kind": "bool",
+        "value": true,
+        "options": [],
+        "hints": [],
+        "excludes": []
+      },
+      {
+        "key": "usage_stats",
+        "group": "Gemini CLI",
+        "label": "发送使用统计",
+        "desc": "privacy.usageStatisticsEnabled：向 Google 发送使用统计（用中转时建议关闭）",
+        "kind": "bool",
+        "value": true,
+        "options": [],
+        "hints": [],
+        "excludes": []
+      }
+    ],
+    "current": [
+      {
+        "k": "供应商",
+        "v": "Google 账号登录",
+        "mono": false
+      },
+      {
+        "k": "selectedType",
+        "v": "oauth-personal",
+        "mono": true
+      },
+      {
+        "k": "GOOGLE_GEMINI_BASE_URL",
+        "v": "-",
+        "mono": true
+      },
+      {
+        "k": "model.name",
+        "v": "-（默认）",
+        "mono": true
+      }
+    ],
+    "currentModel": null,
+    "notes": [
+      "改动对新启动的 gemini 生效。",
+      "项目目录（或上级目录）里有 .env 时，Gemini CLI 会先读它，而不是 ~/.gemini/.env。"
+    ],
+    "readonly": false,
+    "fixedPending": false,
+    "fixedPrompt": false,
+    "restartable": false,
+    "modelFields": [],
+    "launch": null,
+    "webUi": false,
+    "plugins": [],
+    "issues": [],
+    "signIn": null,
+    "accountOnly": false
+  },
+  {
+    "id": "qwen",
+    "name": "Qwen Code",
+    "installed": true,
+    "version": "0.9.1",
+    "running": false,
+    "mode": "multi",
+    "configDir": "~/.qwen",
+    "files": [
+      "~/.qwen/settings.json",
+      "~/.qwen/.env"
+    ],
+    "currentProvider": null,
+    "providers": [
+      {
+        "id": "dashscope",
+        "name": "DashScope",
+        "baseUrl": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+        "host": "dashscope.aliyuncs.com/compatible-mode/v1",
+        "apis": [
+          "Chat"
+        ],
+        "builtin": false,
+        "enabled": true,
+        "compatible": true,
+        "reason": null,
+        "models": [
+          {
+            "id": "qwen3.8-max",
+            "visible": true,
+            "readonly": false,
+            "tags": [],
+            "ctx": "1M",
+            "name": "qwen3.8-max",
+            "context": 1000000,
+            "deletable": true,
+            "extra": {
+              "/generationConfig/modalities/audio": false,
+              "/generationConfig/modalities/image": true,
+              "/generationConfig/modalities/pdf": true,
+              "/generationConfig/modalities/video": true,
+              "/generationConfig/samplingParams/max_tokens": 131072
+            }
+          },
+          {
+            "id": "qwen3.8-coder-plus",
+            "visible": true,
+            "readonly": false,
+            "tags": [],
+            "ctx": null,
+            "name": "qwen3.8-coder-plus",
+            "context": null,
+            "deletable": true,
+            "extra": {}
+          }
+        ],
+        "details": [
+          {
+            "k": "配置位置",
+            "v": "modelProviders.openai（2 个条目）",
+            "mono": true
+          },
+          {
+            "k": "envKey",
+            "v": "AGENTPLUS_DASHSCOPE_API_KEY",
+            "mono": true
+          },
+          {
+            "k": "密钥",
+            "v": "环境变量 AGENTPLUS_DASHSCOPE_API_KEY · 已在 settings.json 的 env 里设置",
+            "mono": false
+          },
+          {
+            "k": "状态",
+            "v": "已启用",
+            "mono": false
+          }
+        ],
+        "editable": true,
+        "api": "chat",
+        "hasKey": true,
+        "keyFp": "824c6e426f",
+        "keyHint": "••••e2b8",
+        "officialAuth": false,
+        "probeUrl": null
+      },
+      {
+        "id": "deepseek",
+        "name": "DeepSeek",
+        "baseUrl": "https://api.deepseek.com/v1",
+        "host": "api.deepseek.com/v1",
+        "apis": [
+          "Chat"
+        ],
+        "builtin": false,
+        "enabled": true,
+        "compatible": true,
+        "reason": null,
+        "models": [
+          {
+            "id": "deepseek-v4-pro",
+            "visible": true,
+            "readonly": false,
+            "tags": [],
+            "ctx": "1M",
+            "name": "deepseek-v4-pro",
+            "context": 1000000,
+            "deletable": true,
+            "extra": {
+              "/generationConfig/modalities/audio": false,
+              "/generationConfig/modalities/image": false,
+              "/generationConfig/modalities/pdf": false,
+              "/generationConfig/modalities/video": false,
+              "/generationConfig/samplingParams/max_tokens": 393216
+            }
+          }
+        ],
+        "details": [
+          {
+            "k": "配置位置",
+            "v": "modelProviders.openai（1 个条目）",
+            "mono": true
+          },
+          {
+            "k": "envKey",
+            "v": "AGENTPLUS_DEEPSEEK_API_KEY",
+            "mono": true
+          },
+          {
+            "k": "密钥",
+            "v": "环境变量 AGENTPLUS_DEEPSEEK_API_KEY · 已在 settings.json 的 env 里设置",
+            "mono": false
+          },
+          {
+            "k": "状态",
+            "v": "已启用",
+            "mono": false
+          }
+        ],
+        "editable": true,
+        "api": "chat",
+        "hasKey": true,
+        "keyFp": "c826357c58",
+        "keyHint": "••••a7c1",
+        "officialAuth": false,
+        "probeUrl": null
+      }
+    ],
+    "catalog": null,
+    "catalogFile": null,
+    "settings": [
+      {
+        "key": "usage_stats",
+        "group": "Qwen Code",
+        "label": "发送使用统计",
+        "desc": "privacy.usageStatisticsEnabled：向 Qwen Code 发送匿名使用统计",
+        "kind": "bool",
+        "value": true,
+        "options": [],
+        "hints": [],
+        "excludes": []
+      }
+    ],
+    "current": [
+      {
+        "k": "认证方式",
+        "v": "-（未选择）",
+        "mono": true
+      },
+      {
+        "k": "当前模型",
+        "v": "-",
+        "mono": true
+      },
+      {
+        "k": "供应商",
+        "v": "-",
+        "mono": false
+      },
+      {
+        "k": "可见模型",
+        "v": "3 个",
+        "mono": false
+      },
+      {
+        "k": "配置文件",
+        "v": "~/.qwen/settings.json",
+        "mono": true
+      }
+    ],
+    "currentModel": null,
+    "notes": [
+      "Qwen Code 会热加载 modelProviders；在 Qwen Code 里用 /model 选择模型。",
+      "密钥写入 settings.json 的 env 块（按 envKey 命名的变量），不会写进模型条目。"
+    ],
+    "readonly": false,
+    "fixedPending": false,
+    "fixedPrompt": false,
+    "restartable": false,
+    "modelFields": [
+      {
+        "key": "/generationConfig/modalities/image",
+        "gid": "io",
+        "group": "输入能力",
+        "label": "读取图片",
+        "desc": "generationConfig.modalities.image。四项都不设置时 Qwen Code 按模型名猜；设置了任意一项后，没打开的都按不支持。",
+        "kind": "bool",
+        "options": [],
+        "hints": [],
+        "caps": [
+          "图片"
+        ]
+      },
+      {
+        "key": "/generationConfig/modalities/pdf",
+        "gid": "io",
+        "group": "输入能力",
+        "label": "读取 PDF",
+        "desc": "generationConfig.modalities.pdf",
+        "kind": "bool",
+        "options": [],
+        "hints": [],
+        "caps": [
+          "PDF"
+        ]
+      },
+      {
+        "key": "/generationConfig/modalities/video",
+        "gid": "io",
+        "group": "输入能力",
+        "label": "读取视频",
+        "desc": "generationConfig.modalities.video",
+        "kind": "bool",
+        "options": [],
+        "hints": [],
+        "caps": [
+          "视频"
+        ]
+      },
+      {
+        "key": "/generationConfig/modalities/audio",
+        "gid": "io",
+        "group": "输入能力",
+        "label": "读取音频",
+        "desc": "generationConfig.modalities.audio",
+        "kind": "bool",
+        "options": [],
+        "hints": [],
+        "caps": [
+          "音频"
+        ]
+      },
+      {
+        "key": "/generationConfig/samplingParams/max_tokens",
+        "gid": "gen",
+        "group": "生成",
+        "label": "最大输出",
+        "desc": "generationConfig.samplingParams.max_tokens：单次回复最多多少 token。",
+        "kind": "number",
+        "options": [],
+        "hints": [],
+        "caps": []
+      }
+    ],
+    "launch": null,
+    "webUi": false,
+    "plugins": [],
+    "issues": [],
+    "signIn": null,
+    "accountOnly": false
+  }
+]

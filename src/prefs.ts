@@ -51,12 +51,24 @@ const KEY = "agentplus.prefs";
 const DEFAULTS: Prefs = { motion: "full", autoLatency: true, hiddenAgents: [], agentOrder: [], lang: "auto", theme: "auto", restartProgress: "dialog", closeAction: "ask", privacy: false, autoUpdate: true, hints: "full", showMcp: true, showSkills: true, showPlugins: true, showClaw: true, showNotify: true, showUsage: true };
 
 export function loadPrefs(): Prefs {
+  let p = DEFAULTS;
   try {
     const raw = localStorage.getItem(KEY);
-    return raw ? normalizePrefs(JSON.parse(raw)) : DEFAULTS;
+    if (raw) p = normalizePrefs(JSON.parse(raw));
   } catch {
-    return DEFAULTS;
+    // Defaults.
   }
+  return import.meta.env.MODE === "demo" ? withEmbedPrefs(p, location.search) : p;
+}
+
+/**
+ * The website's demo build: the page embedding it picks the language and theme in the URL
+ * (`?lang=en&theme=dark`). Unknown values are ignored.
+ */
+export function withEmbedPrefs(p: Prefs, search: string): Prefs {
+  const q = new URLSearchParams(search);
+  const pick = <T extends string>(v: string | null, ok: readonly T[], d: T): T => (ok.includes(v as T) ? (v as T) : d);
+  return { ...p, lang: pick(q.get("lang"), ["auto", "en", "zh"], p.lang), theme: pick(q.get("theme"), ["auto", "light", "dark"], p.theme) };
 }
 
 /**

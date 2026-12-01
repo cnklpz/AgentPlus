@@ -456,12 +456,18 @@ fn official_probe(agent: &str, id: &str) -> Option<&'static str> {
 }
 
 pub fn state(agent: &str) -> Result<AgentState> {
-    let (mut st, found) = if ocproject::is_project(agent) {
-        (ocproject::state(agent)?, None)
-    } else {
-        let e = adapter(agent)?;
-        let inst = process::detect(agent);
-        ((e.state)(&inst), Some((e, inst)))
+    let inst = if ocproject::is_project(agent) { None } else { Some(process::detect(agent)) };
+    state_with(agent, inst)
+}
+
+/// [`state`] with the installation already detected (None for an OpenCode project).
+pub(crate) fn state_with(agent: &str, inst: Option<process::Install>) -> Result<AgentState> {
+    let (mut st, found) = match inst {
+        None => (ocproject::state(agent)?, None),
+        Some(inst) => {
+            let e = adapter(agent)?;
+            ((e.state)(&inst), Some((e, inst)))
+        }
     };
     st.model_fields = crate::mfields::fields(crate::mfields::for_agent(agent));
     if !ocproject::is_project(agent) {

@@ -30,6 +30,12 @@ thread_local! {
     static TEST_EN: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
 }
 
+/// Tests: switch this thread's language (None = back to the default).
+#[cfg(test)]
+pub fn set_test_lang(en: Option<bool>) {
+    TEST_EN.with(|t| t.set(en));
+}
+
 /// Pick the text for the current language.
 pub fn l(en: &'static str, zh: &'static str) -> &'static str {
     if is_en() { en } else { zh }

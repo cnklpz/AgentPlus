@@ -143,7 +143,11 @@ export default function App() {
   const [attrBank, setAttrBank] = useState<Bank | "failed" | null>(null);
   const [attr, setAttr] = useState<{ n: number; agent: string; provider: string; model: string; match: Match; names: Record<string, string>; pending: (pid: string) => boolean } | null>(null);
   useEffect(() => {
-    loadBank().then(setAttrBank).catch((e) => { setAttrBank("failed"); logClient("error", "attribution bank", e); });
+    const load = () => { loadBank().then(setAttrBank).catch((e) => { setAttrBank("failed"); logClient("error", "attribution bank", e); }); };
+    if (import.meta.env.MODE !== "demo") return load();
+    // The website's demo: the bank is about 2 MB, fetched only once someone uses the page.
+    window.addEventListener("pointerdown", load, { once: true });
+    return () => window.removeEventListener("pointerdown", load);
   }, []);
   const setPrefs = (p: Prefs) => { setPrefsState(p); savePrefs(p); };
   useEffect(() => applyPrefs(prefs), [prefs.motion, prefs.theme, prefs.lang, prefs.privacy, prefs.hints]);

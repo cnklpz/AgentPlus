@@ -1,0 +1,1885 @@
+[
+  {
+    "id": "codex",
+    "name": "Codex",
+    "installed": true,
+    "version": "26.1128.2140",
+    "running": false,
+    "mode": "single",
+    "configDir": "~/.codex",
+    "files": [
+      "~/.codex/config.toml",
+      "~/.codex/models.json"
+    ],
+    "currentProvider": "openai",
+    "providers": [
+      {
+        "id": "openai",
+        "name": "OpenAI official",
+        "baseUrl": null,
+        "host": "ChatGPT account sign-in",
+        "apis": [
+          "Responses"
+        ],
+        "builtin": true,
+        "enabled": true,
+        "compatible": true,
+        "reason": null,
+        "models": [
+          {
+            "id": "gpt-6-astra",
+            "visible": true,
+            "readonly": true,
+            "tags": [],
+            "ctx": null,
+            "name": null,
+            "context": null,
+            "deletable": false,
+            "extra": {}
+          },
+          {
+            "id": "gpt-6-sol",
+            "visible": true,
+            "readonly": true,
+            "tags": [],
+            "ctx": null,
+            "name": null,
+            "context": null,
+            "deletable": false,
+            "extra": {}
+          },
+          {
+            "id": "gpt-6-luna",
+            "visible": true,
+            "readonly": true,
+            "tags": [],
+            "ctx": null,
+            "name": null,
+            "context": null,
+            "deletable": false,
+            "extra": {}
+          },
+          {
+            "id": "gpt-5.6-sol",
+            "visible": true,
+            "readonly": true,
+            "tags": [],
+            "ctx": null,
+            "name": null,
+            "context": null,
+            "deletable": false,
+            "extra": {}
+          }
+        ],
+        "details": [
+          {
+            "k": "Authentication",
+            "v": "ChatGPT account sign-in (~/.codex/auth.json)",
+            "mono": false
+          },
+          {
+            "k": "Fast",
+            "v": "Shown natively by Codex when signed in with an account",
+            "mono": false
+          },
+          {
+            "k": "Config ID",
+            "v": "openai (built-in)",
+            "mono": true
+          }
+        ],
+        "editable": false,
+        "api": "responses",
+        "hasKey": true,
+        "keyFp": null,
+        "keyHint": null,
+        "officialAuth": false,
+        "probeUrl": "https://chatgpt.com/backend-api/codex"
+      },
+      {
+        "id": "relay",
+        "name": "Relay",
+        "baseUrl": "https://relay.example.com/v1",
+        "host": "relay.example.com/v1",
+        "apis": [
+          "Responses"
+        ],
+        "builtin": false,
+        "enabled": true,
+        "compatible": true,
+        "reason": null,
+        "models": [],
+        "details": [
+          {
+            "k": "Config ID",
+            "v": "[model_providers.relay]",
+            "mono": true
+          },
+          {
+            "k": "wire_api",
+            "v": "\"responses\"",
+            "mono": true
+          },
+          {
+            "k": "API key",
+            "v": "Environment variable RELAY_API_KEY · set in ~/.codex/.env",
+            "mono": false
+          },
+          {
+            "k": "Fast",
+            "v": "Hidden by Codex by default (can be shown via injection in \"Other settings\")",
+            "mono": false
+          }
+        ],
+        "editable": true,
+        "api": "responses",
+        "hasKey": true,
+        "keyFp": "bf1cb6683a",
+        "keyHint": "••••91c2",
+        "officialAuth": false,
+        "probeUrl": null
+      },
+      {
+        "id": "openrouter",
+        "name": "OpenRouter",
+        "baseUrl": "https://openrouter.ai/api/v1",
+        "host": "openrouter.ai/api/v1",
+        "apis": [
+          "Responses"
+        ],
+        "builtin": false,
+        "enabled": true,
+        "compatible": true,
+        "reason": null,
+        "models": [],
+        "details": [
+          {
+            "k": "Config ID",
+            "v": "[model_providers.openrouter]",
+            "mono": true
+          },
+          {
+            "k": "wire_api",
+            "v": "\"responses\"",
+            "mono": true
+          },
+          {
+            "k": "API key",
+            "v": "Environment variable OPENROUTER_API_KEY · set in ~/.codex/.env",
+            "mono": false
+          },
+          {
+            "k": "Fast",
+            "v": "Hidden by Codex by default (can be shown via injection in \"Other settings\")",
+            "mono": false
+          }
+        ],
+        "editable": true,
+        "api": "responses",
+        "hasKey": true,
+        "keyFp": "8f7532de0b",
+        "keyHint": "••••08d4",
+        "officialAuth": false,
+        "probeUrl": null
+      }
+    ],
+    "catalog": [
+      {
+        "id": "gpt-6-astra",
+        "visible": true,
+        "readonly": false,
+        "tags": [],
+        "ctx": "1M",
+        "name": "GPT-6 Astra",
+        "context": 1050000,
+        "deletable": false,
+        "extra": {
+          "/input_modalities": [
+            "text",
+            "image"
+          ]
+        }
+      },
+      {
+        "id": "gpt-6-sol",
+        "visible": true,
+        "readonly": false,
+        "tags": [],
+        "ctx": "400K",
+        "name": "GPT-6 Sol",
+        "context": 400000,
+        "deletable": false,
+        "extra": {
+          "/input_modalities": [
+            "text",
+            "image"
+          ]
+        }
+      },
+      {
+        "id": "gpt-6-luna",
+        "visible": true,
+        "readonly": false,
+        "tags": [],
+        "ctx": "400K",
+        "name": "GPT-6 Luna",
+        "context": 400000,
+        "deletable": false,
+        "extra": {
+          "/input_modalities": [
+            "text",
+            "image"
+          ]
+        }
+      },
+      {
+        "id": "gpt-5.6-sol",
+        "visible": true,
+        "readonly": false,
+        "tags": [],
+        "ctx": "400K",
+        "name": "GPT-5.6 Sol",
+        "context": 400000,
+        "deletable": false,
+        "extra": {
+          "/input_modalities": [
+            "text",
+            "image"
+          ]
+        }
+      },
+      {
+        "id": "codex-auto-review",
+        "visible": false,
+        "readonly": false,
+        "tags": [],
+        "ctx": "272K",
+        "name": "Codex Auto Review",
+        "context": 272000,
+        "deletable": false,
+        "extra": {}
+      }
+    ],
+    "catalogFile": "~/.codex/models.json",
+    "settings": [
+      {
+        "key": "fixed_id",
+        "group": "Provider switching",
+        "label": "Fixed provider ID (recommended)",
+        "desc": "When on, model_provider stays agentplus and switching providers only changes its base URL and API key, so sessions don't disappear from Codex's recent list and archive after a switch. Turning it on copies the current provider over; turning it off points model_provider back at the current provider.",
+        "kind": "bool",
+        "value": false,
+        "options": [],
+        "hints": [],
+        "excludes": []
+      },
+      {
+        "key": "fast_inject",
+        "group": "Fast",
+        "label": "Show Fast in Codex",
+        "desc": "Codex only shows Fast when signed in with a ChatGPT account and hides it for custom providers. When on, restarting Codex through AgentPlus launches it with a debug port and lifts this restriction when the UI loads.",
+        "kind": "bool",
+        "value": false,
+        "options": [],
+        "hints": [],
+        "excludes": []
+      },
+      {
+        "key": "fast_default",
+        "group": "Fast",
+        "label": "Use Fast by default",
+        "desc": "Writes service_tier = \"priority\" (the same value Codex writes when you pick Fast). The provider must support the priority tier.",
+        "kind": "bool",
+        "value": false,
+        "options": [],
+        "hints": [],
+        "excludes": []
+      },
+      {
+        "key": "fast_cli",
+        "group": "Fast",
+        "label": "Show fast-mode in the Codex CLI status line",
+        "desc": "The CLI shares its config with the desktop app; appends fast-mode to [tui].status_line.",
+        "kind": "bool",
+        "value": false,
+        "options": [],
+        "hints": [],
+        "excludes": []
+      },
+      {
+        "key": "efforts",
+        "group": "Reasoning effort",
+        "label": "Reasoning efforts offered in the picker",
+        "desc": "Checked levels appear in the Codex desktop reasoning effort menu ([desktop] enabled-reasoning-efforts). Levels a model doesn't support are not shown.",
+        "kind": "chips",
+        "value": [
+          "low",
+          "medium",
+          "high",
+          "xhigh"
+        ],
+        "options": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "persistent",
+          "ultra",
+          "max"
+        ],
+        "hints": [
+          "Fastest replies, light reasoning",
+          "Balances speed and depth; good for everyday tasks",
+          "Deeper reasoning for complex problems",
+          "Deeper reasoning than high",
+          "Persistent mode: after the request, keeps doing useful follow-up work until nothing is left",
+          "Maximum reasoning, automatically splitting tasks across subagents (some models)",
+          "Maximum reasoning depth for the hardest problems"
+        ],
+        "excludes": []
+      },
+      {
+        "key": "full_names",
+        "group": "Interface",
+        "label": "Show full model names",
+        "desc": "Codex shows full model names only when signed in with a ChatGPT account; with custom providers it drops the \"GPT-\" prefix (GPT-6 Sol shows as 6 Sol). When on, restarting Codex through AgentPlus launches it with a debug port and turns this shortening off when the UI loads.",
+        "kind": "bool",
+        "value": false,
+        "options": [],
+        "hints": [],
+        "excludes": [
+          "short_names"
+        ]
+      },
+      {
+        "key": "quota_unlock",
+        "group": "Official sign-in mix",
+        "label": "Keep sending after the ChatGPT quota runs out",
+        "desc": "Signed in with a ChatGPT account, Codex disables the send button once the account's quota runs out, even with the official sign-in mix on and requests actually going to the relay. When on, restarting Codex through AgentPlus launches it with a debug port and lifts this restriction when the UI loads (hide the usage banner with the next option).",
+        "kind": "bool",
+        "value": false,
+        "options": [],
+        "hints": [],
+        "excludes": []
+      },
+      {
+        "key": "hide_usage_banner",
+        "group": "Official sign-in mix",
+        "label": "Hide usage banners",
+        "desc": "Signed in with a ChatGPT account, Codex shows that account's usage banners above the composer (\"You're out of Codex and Work usage\", running-low warnings, upgrade and reset-usage buttons), which have nothing to do with the relay's quota. When on, restarting Codex through AgentPlus launches it with a debug port and removes these banners when the UI loads.",
+        "kind": "bool",
+        "value": false,
+        "options": [],
+        "hints": [],
+        "excludes": []
+      },
+      {
+        "key": "short_names",
+        "group": "Official sign-in mix",
+        "label": "Drop the GPT- prefix from model names",
+        "desc": "Signed in with a ChatGPT account, Codex shows full model names (GPT-6 Sol), while with custom providers it drops the \"GPT-\" prefix (6 Sol). When on, restarting Codex through AgentPlus launches it with a debug port and shortens names the same way under the official sign-in mix.",
+        "kind": "bool",
+        "value": false,
+        "options": [],
+        "hints": [],
+        "excludes": [
+          "full_names"
+        ]
+      },
+      {
+        "key": "smooth_scroll",
+        "group": "Interface",
+        "label": "Smoother scrolling",
+        "desc": "Every button in Codex asks for its own compositor layer (hundreds in a long thread), which makes scrolling stutter. When on, restarting Codex through AgentPlus launches it with a debug port and drops these layers when the UI loads. For fewer animations, also turn on Reduce motion below; this option then stops the loading bar's pulse too.",
+        "kind": "bool",
+        "value": false,
+        "options": [],
+        "hints": [],
+        "excludes": []
+      },
+      {
+        "key": "reduced_motion",
+        "group": "Interface",
+        "label": "Reduce motion",
+        "desc": "[desktop] reduced-motion-preference, the same as Reduce motion in Codex's Settings › General › Appearance. On stops the spinners and loading shimmers, which otherwise make Codex redraw every frame while tasks run; System follows the Windows animation effects setting.",
+        "kind": "select",
+        "value": "system",
+        "options": [
+          "system",
+          "on",
+          "off"
+        ],
+        "hints": [
+          "System",
+          "On",
+          "Off"
+        ],
+        "excludes": []
+      },
+      {
+        "key": "ctx_usage",
+        "group": "Interface",
+        "label": "Show context usage",
+        "desc": "[desktop] show-context-window-usage",
+        "kind": "bool",
+        "value": true,
+        "options": [],
+        "hints": [],
+        "excludes": []
+      },
+      {
+        "key": "plain",
+        "group": "Interface",
+        "label": "Plain text composer",
+        "desc": "[desktop] composerPlainTextMode",
+        "kind": "bool",
+        "value": false,
+        "options": [],
+        "hints": [],
+        "excludes": []
+      },
+      {
+        "key": "auto_restart",
+        "group": "AgentPlus",
+        "label": "Restart Codex after applying",
+        "desc": "Restart after writing the config so changes take effect right away (it won't be started if it isn't running). If Codex has Fast injection on, it's injected as well.",
+        "kind": "bool",
+        "value": false,
+        "options": [],
+        "hints": [],
+        "excludes": []
+      }
+    ],
+    "current": [
+      {
+        "k": "model_provider",
+        "v": "\"openai\"",
+        "mono": true
+      },
+      {
+        "k": "Fixed ID",
+        "v": "Off",
+        "mono": false
+      },
+      {
+        "k": "base_url",
+        "v": "ChatGPT account",
+        "mono": true
+      },
+      {
+        "k": "Official sign-in mix",
+        "v": "Off",
+        "mono": false
+      },
+      {
+        "k": "model",
+        "v": "gpt-6-sol",
+        "mono": true
+      },
+      {
+        "k": "service_tier",
+        "v": "\"default\"",
+        "mono": true
+      },
+      {
+        "k": "Fast option",
+        "v": "Visible with the official account",
+        "mono": false
+      },
+      {
+        "k": "Model catalog",
+        "v": "4/5 visible",
+        "mono": true
+      },
+      {
+        "k": "Reasoning effort",
+        "v": "low medium high xhigh",
+        "mono": true
+      }
+    ],
+    "currentModel": "gpt-6-sol",
+    "notes": [],
+    "readonly": false,
+    "fixedPending": false,
+    "fixedPrompt": false,
+    "restartable": true,
+    "modelFields": [
+      {
+        "key": "/input_modalities",
+        "gid": "io",
+        "group": "Input",
+        "label": "Can read",
+        "desc": "input_modalities: without images, Codex won't send screenshots or image attachments to this model; when unset, text + images is assumed.",
+        "kind": "chips",
+        "options": [
+          "text",
+          "image",
+          "audio"
+        ],
+        "hints": [
+          "Text",
+          "Images",
+          "Audio"
+        ],
+        "caps": []
+      },
+      {
+        "key": "/default_reasoning_level",
+        "gid": "gen",
+        "group": "Generation",
+        "label": "Default reasoning effort",
+        "desc": "default_reasoning_level: the reasoning effort new sessions start with; must be one of the levels this model supports (supported_reasoning_levels).",
+        "kind": "select",
+        "options": [
+          "none",
+          "minimal",
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max",
+          "ultra"
+        ],
+        "hints": [
+          "none",
+          "minimal",
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max",
+          "ultra"
+        ],
+        "caps": []
+      },
+      {
+        "key": "service_tiers",
+        "gid": "gen",
+        "group": "Generation",
+        "label": "Speed modes",
+        "desc": "service_tiers: the speed modes Codex offers for this model; picking one sends service_tier = \"priority\" (Fast) or \"ultrafast\" with each request. The upstream must support that tier, or requests may fail or run at standard speed. Unset = standard speed only.",
+        "kind": "chips",
+        "options": [
+          "priority",
+          "ultrafast"
+        ],
+        "hints": [
+          "Fast",
+          "Ultrafast"
+        ],
+        "caps": []
+      }
+    ],
+    "launch": null,
+    "webUi": false,
+    "plugins": [],
+    "issues": [],
+    "signIn": "none",
+    "accountOnly": false
+  },
+  {
+    "id": "claude",
+    "name": "Claude Code",
+    "installed": true,
+    "version": "2.3.4",
+    "running": false,
+    "mode": "single",
+    "configDir": "~/.claude",
+    "files": [
+      "~/.claude/settings.json"
+    ],
+    "currentProvider": "deepseek",
+    "providers": [
+      {
+        "id": "official",
+        "name": "Claude official account",
+        "baseUrl": null,
+        "host": "Claude.ai / Console sign-in",
+        "apis": [
+          "Anthropic"
+        ],
+        "builtin": true,
+        "enabled": true,
+        "compatible": true,
+        "reason": null,
+        "models": [],
+        "details": [
+          {
+            "k": "Authentication",
+            "v": "claude sign-in (~/.claude/.credentials.json)",
+            "mono": false
+          },
+          {
+            "k": "Note",
+            "v": "Leaves ANTHROPIC_BASE_URL and related variables unset; uses the official account and official models",
+            "mono": false
+          }
+        ],
+        "editable": false,
+        "api": "anthropic",
+        "hasKey": true,
+        "keyFp": null,
+        "keyHint": null,
+        "officialAuth": false,
+        "probeUrl": "https://api.anthropic.com/v1"
+      },
+      {
+        "id": "deepseek",
+        "name": "DeepSeek",
+        "baseUrl": "https://api.deepseek.com/anthropic",
+        "host": "api.deepseek.com/anthropic",
+        "apis": [
+          "Anthropic"
+        ],
+        "builtin": false,
+        "enabled": true,
+        "compatible": true,
+        "reason": null,
+        "models": [
+          {
+            "id": "deepseek-v4-pro",
+            "visible": true,
+            "readonly": false,
+            "tags": [],
+            "ctx": null,
+            "name": null,
+            "context": null,
+            "deletable": true,
+            "extra": {}
+          },
+          {
+            "id": "deepseek-v4-flash",
+            "visible": true,
+            "readonly": false,
+            "tags": [],
+            "ctx": null,
+            "name": null,
+            "context": null,
+            "deletable": true,
+            "extra": {}
+          }
+        ],
+        "details": [
+          {
+            "k": "Base URL",
+            "v": "https://api.deepseek.com/anthropic",
+            "mono": true
+          },
+          {
+            "k": "API key",
+            "v": "ANTHROPIC_AUTH_TOKEN · ••••a7c1",
+            "mono": false
+          },
+          {
+            "k": "Stored in",
+            "v": "AgentPlus profile (written to the env block of settings.json on switch)",
+            "mono": false
+          }
+        ],
+        "editable": true,
+        "api": "anthropic",
+        "hasKey": true,
+        "keyFp": "c826357c58",
+        "keyHint": "••••a7c1",
+        "officialAuth": false,
+        "probeUrl": null
+      },
+      {
+        "id": "kimi",
+        "name": "Kimi",
+        "baseUrl": "https://api.moonshot.cn/anthropic",
+        "host": "api.moonshot.cn/anthropic",
+        "apis": [
+          "Anthropic"
+        ],
+        "builtin": false,
+        "enabled": true,
+        "compatible": true,
+        "reason": null,
+        "models": [
+          {
+            "id": "kimi-k3",
+            "visible": true,
+            "readonly": false,
+            "tags": [],
+            "ctx": null,
+            "name": null,
+            "context": null,
+            "deletable": true,
+            "extra": {}
+          },
+          {
+            "id": "kimi-k3-turbo",
+            "visible": true,
+            "readonly": false,
+            "tags": [],
+            "ctx": null,
+            "name": null,
+            "context": null,
+            "deletable": true,
+            "extra": {}
+          }
+        ],
+        "details": [
+          {
+            "k": "Base URL",
+            "v": "https://api.moonshot.cn/anthropic",
+            "mono": true
+          },
+          {
+            "k": "API key",
+            "v": "ANTHROPIC_AUTH_TOKEN · ••••55e0",
+            "mono": false
+          },
+          {
+            "k": "Stored in",
+            "v": "AgentPlus profile (written to the env block of settings.json on switch)",
+            "mono": false
+          }
+        ],
+        "editable": true,
+        "api": "anthropic",
+        "hasKey": true,
+        "keyFp": "2837e8ebe7",
+        "keyHint": "••••55e0",
+        "officialAuth": false,
+        "probeUrl": null
+      },
+      {
+        "id": "glm",
+        "name": "GLM",
+        "baseUrl": "https://open.bigmodel.cn/api/anthropic",
+        "host": "open.bigmodel.cn/api/anthropic",
+        "apis": [
+          "Anthropic"
+        ],
+        "builtin": false,
+        "enabled": true,
+        "compatible": true,
+        "reason": null,
+        "models": [
+          {
+            "id": "glm-5.3",
+            "visible": true,
+            "readonly": false,
+            "tags": [],
+            "ctx": null,
+            "name": null,
+            "context": null,
+            "deletable": true,
+            "extra": {}
+          },
+          {
+            "id": "glm-5-air",
+            "visible": true,
+            "readonly": false,
+            "tags": [],
+            "ctx": null,
+            "name": null,
+            "context": null,
+            "deletable": true,
+            "extra": {}
+          }
+        ],
+        "details": [
+          {
+            "k": "Base URL",
+            "v": "https://open.bigmodel.cn/api/anthropic",
+            "mono": true
+          },
+          {
+            "k": "API key",
+            "v": "ANTHROPIC_AUTH_TOKEN · ••••3e17",
+            "mono": false
+          },
+          {
+            "k": "Stored in",
+            "v": "AgentPlus profile (written to the env block of settings.json on switch)",
+            "mono": false
+          }
+        ],
+        "editable": true,
+        "api": "anthropic",
+        "hasKey": true,
+        "keyFp": "1ff67d5ecf",
+        "keyHint": "••••3e17",
+        "officialAuth": false,
+        "probeUrl": null
+      }
+    ],
+    "catalog": null,
+    "catalogFile": null,
+    "settings": [
+      {
+        "key": "coauthor",
+        "group": "Claude Code",
+        "label": "Credit Claude in commits",
+        "desc": "includeCoAuthoredBy: append Co-Authored-By: Claude to git commit messages",
+        "kind": "bool",
+        "value": true,
+        "options": [],
+        "hints": [],
+        "excludes": []
+      },
+      {
+        "key": "quiet",
+        "group": "Claude Code",
+        "label": "Disable nonessential traffic",
+        "desc": "env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = 1: no telemetry, error reports or auto-update checks (recommended with a relay)",
+        "kind": "bool",
+        "value": false,
+        "options": [],
+        "hints": [],
+        "excludes": []
+      }
+    ],
+    "current": [
+      {
+        "k": "Provider",
+        "v": "DeepSeek",
+        "mono": false
+      },
+      {
+        "k": "ANTHROPIC_BASE_URL",
+        "v": "https://api.deepseek.com/anthropic",
+        "mono": true
+      }
+    ],
+    "currentModel": null,
+    "notes": [],
+    "readonly": false,
+    "fixedPending": false,
+    "fixedPrompt": false,
+    "restartable": false,
+    "modelFields": [],
+    "launch": null,
+    "webUi": false,
+    "plugins": [],
+    "issues": [],
+    "signIn": null,
+    "accountOnly": false
+  },
+  {
+    "id": "opencode",
+    "name": "OpenCode",
+    "installed": true,
+    "version": "1.4.2",
+    "running": false,
+    "mode": "multi",
+    "configDir": "~/.config/opencode",
+    "files": [
+      "~/.config/opencode/opencode.json",
+      "~/.local/share/opencode/auth.json"
+    ],
+    "currentProvider": null,
+    "providers": [
+      {
+        "id": "deepseek",
+        "name": "DeepSeek",
+        "baseUrl": "https://api.deepseek.com/v1",
+        "host": "api.deepseek.com/v1",
+        "apis": [
+          "Chat"
+        ],
+        "builtin": false,
+        "enabled": true,
+        "compatible": true,
+        "reason": null,
+        "models": [
+          {
+            "id": "deepseek-v4-pro",
+            "visible": true,
+            "readonly": false,
+            "tags": [],
+            "ctx": "1M",
+            "name": null,
+            "context": 1000000,
+            "deletable": true,
+            "extra": {
+              "/limit/output": 393216,
+              "/modalities/input": [
+                "text"
+              ],
+              "/reasoning": true
+            }
+          },
+          {
+            "id": "deepseek-v4-flash",
+            "visible": true,
+            "readonly": false,
+            "tags": [],
+            "ctx": "1M",
+            "name": null,
+            "context": 1000000,
+            "deletable": true,
+            "extra": {
+              "/attachment": true,
+              "/limit/output": 393216,
+              "/modalities/input": [
+                "text",
+                "image"
+              ],
+              "/reasoning": true
+            }
+          }
+        ],
+        "details": [
+          {
+            "k": "Config ID",
+            "v": "provider.deepseek",
+            "mono": true
+          },
+          {
+            "k": "npm",
+            "v": "@ai-sdk/openai-compatible",
+            "mono": true
+          },
+          {
+            "k": "API key",
+            "v": "API key · stored in auth.json",
+            "mono": false
+          },
+          {
+            "k": "Status",
+            "v": "Enabled",
+            "mono": false
+          }
+        ],
+        "editable": true,
+        "api": "chat",
+        "hasKey": true,
+        "keyFp": "c826357c58",
+        "keyHint": "••••a7c1",
+        "officialAuth": false,
+        "probeUrl": null
+      },
+      {
+        "id": "kimi",
+        "name": "Kimi",
+        "baseUrl": "https://api.moonshot.cn/v1",
+        "host": "api.moonshot.cn/v1",
+        "apis": [
+          "Chat"
+        ],
+        "builtin": false,
+        "enabled": true,
+        "compatible": true,
+        "reason": null,
+        "models": [
+          {
+            "id": "kimi-k3",
+            "visible": true,
+            "readonly": false,
+            "tags": [],
+            "ctx": "1M",
+            "name": null,
+            "context": 1048576,
+            "deletable": true,
+            "extra": {
+              "/attachment": true,
+              "/limit/output": 1048576,
+              "/modalities/input": [
+                "text",
+                "image",
+                "video"
+              ],
+              "/reasoning": true
+            }
+          },
+          {
+            "id": "kimi-k3-turbo",
+            "visible": true,
+            "readonly": false,
+            "tags": [],
+            "ctx": "1M",
+            "name": null,
+            "context": 1048576,
+            "deletable": true,
+            "extra": {
+              "/attachment": true,
+              "/limit/output": 1048576,
+              "/modalities/input": [
+                "text",
+                "image",
+                "video"
+              ],
+              "/reasoning": true
+            }
+          }
+        ],
+        "details": [
+          {
+            "k": "Config ID",
+            "v": "provider.kimi",
+            "mono": true
+          },
+          {
+            "k": "npm",
+            "v": "@ai-sdk/openai-compatible",
+            "mono": true
+          },
+          {
+            "k": "API key",
+            "v": "API key · stored in auth.json",
+            "mono": false
+          },
+          {
+            "k": "Status",
+            "v": "Enabled",
+            "mono": false
+          }
+        ],
+        "editable": true,
+        "api": "chat",
+        "hasKey": true,
+        "keyFp": "2837e8ebe7",
+        "keyHint": "••••55e0",
+        "officialAuth": false,
+        "probeUrl": null
+      },
+      {
+        "id": "openrouter",
+        "name": "OpenRouter",
+        "baseUrl": "https://openrouter.ai/api/v1",
+        "host": "openrouter.ai/api/v1",
+        "apis": [
+          "Chat"
+        ],
+        "builtin": false,
+        "enabled": true,
+        "compatible": true,
+        "reason": null,
+        "models": [
+          {
+            "id": "anthropic/claude-sonnet-5.5",
+            "visible": true,
+            "readonly": false,
+            "tags": [],
+            "ctx": null,
+            "name": null,
+            "context": null,
+            "deletable": true,
+            "extra": {}
+          },
+          {
+            "id": "google/gemini-3-pro",
+            "visible": true,
+            "readonly": false,
+            "tags": [],
+            "ctx": null,
+            "name": null,
+            "context": null,
+            "deletable": true,
+            "extra": {}
+          },
+          {
+            "id": "qwen/qwen3.8-max",
+            "visible": true,
+            "readonly": false,
+            "tags": [],
+            "ctx": "1M",
+            "name": null,
+            "context": 1000000,
+            "deletable": true,
+            "extra": {
+              "/attachment": true,
+              "/limit/output": 131072,
+              "/modalities/input": [
+                "text",
+                "image",
+                "pdf",
+                "video"
+              ],
+              "/reasoning": true
+            }
+          }
+        ],
+        "details": [
+          {
+            "k": "Config ID",
+            "v": "provider.openrouter",
+            "mono": true
+          },
+          {
+            "k": "npm",
+            "v": "@ai-sdk/openai-compatible",
+            "mono": true
+          },
+          {
+            "k": "API key",
+            "v": "API key · stored in auth.json",
+            "mono": false
+          },
+          {
+            "k": "Status",
+            "v": "Enabled",
+            "mono": false
+          }
+        ],
+        "editable": true,
+        "api": "chat",
+        "hasKey": true,
+        "keyFp": "8f7532de0b",
+        "keyHint": "••••08d4",
+        "officialAuth": false,
+        "probeUrl": null
+      }
+    ],
+    "catalog": null,
+    "catalogFile": null,
+    "settings": [
+      {
+        "key": "model",
+        "group": "Models",
+        "label": "Default model",
+        "desc": "provider/model format; OpenCode selects it by default on startup",
+        "kind": "text",
+        "value": "",
+        "options": [
+          "deepseek/deepseek-v4-pro",
+          "deepseek/deepseek-v4-flash",
+          "kimi/kimi-k3",
+          "kimi/kimi-k3-turbo",
+          "openrouter/anthropic/claude-sonnet-5.5",
+          "openrouter/google/gemini-3-pro",
+          "openrouter/qwen/qwen3.8-max"
+        ],
+        "hints": [],
+        "excludes": []
+      },
+      {
+        "key": "small_model",
+        "group": "Models",
+        "label": "Small model",
+        "desc": "Model for lightweight tasks such as session titles, in provider/model format",
+        "kind": "text",
+        "value": "",
+        "options": [
+          "deepseek/deepseek-v4-pro",
+          "deepseek/deepseek-v4-flash",
+          "kimi/kimi-k3",
+          "kimi/kimi-k3-turbo",
+          "openrouter/anthropic/claude-sonnet-5.5",
+          "openrouter/google/gemini-3-pro",
+          "openrouter/qwen/qwen3.8-max"
+        ],
+        "hints": [],
+        "excludes": []
+      },
+      {
+        "key": "default_agent",
+        "group": "Models",
+        "label": "Default agent",
+        "desc": "The primary agent used on startup; OpenCode defaults to build",
+        "kind": "text",
+        "value": "",
+        "options": [
+          "build",
+          "plan"
+        ],
+        "hints": [],
+        "excludes": []
+      },
+      {
+        "key": "enabled_providers",
+        "group": "Providers",
+        "label": "Only load these providers",
+        "desc": "None selected = no restriction; otherwise only these providers appear in OpenCode (the disabled list takes precedence)",
+        "kind": "chips",
+        "value": [],
+        "options": [
+          "deepseek",
+          "kimi",
+          "openrouter"
+        ],
+        "hints": [],
+        "excludes": []
+      },
+      {
+        "key": "share",
+        "group": "Behavior",
+        "label": "Session sharing",
+        "desc": "share: whether sessions can be shared as public links",
+        "kind": "select",
+        "value": "manual",
+        "options": [
+          "manual",
+          "auto",
+          "disabled"
+        ],
+        "hints": [
+          "Manual",
+          "Automatic",
+          "Disabled"
+        ],
+        "excludes": []
+      },
+      {
+        "key": "autoupdate",
+        "group": "Behavior",
+        "label": "Auto update",
+        "desc": "autoupdate: check for new versions on startup",
+        "kind": "select",
+        "value": "true",
+        "options": [
+          "true",
+          "notify",
+          "false"
+        ],
+        "hints": [
+          "Download updates automatically",
+          "Notify only",
+          "Don't check"
+        ],
+        "excludes": []
+      },
+      {
+        "key": "snapshot",
+        "group": "Behavior",
+        "label": "Change snapshots",
+        "desc": "snapshot: track file changes so /undo can revert them; turn off to speed up very large repos",
+        "kind": "bool",
+        "value": true,
+        "options": [],
+        "hints": [],
+        "excludes": []
+      },
+      {
+        "key": "compaction.auto",
+        "group": "Behavior",
+        "label": "Auto-compact context",
+        "desc": "compaction.auto: compact the session automatically when the context is nearly full",
+        "kind": "bool",
+        "value": true,
+        "options": [],
+        "hints": [],
+        "excludes": []
+      },
+      {
+        "key": "compaction.prune",
+        "group": "Behavior",
+        "label": "Prune old tool output",
+        "desc": "compaction.prune: drop older tool output when compacting to save tokens",
+        "kind": "bool",
+        "value": false,
+        "options": [],
+        "hints": [],
+        "excludes": []
+      },
+      {
+        "key": "username",
+        "group": "Behavior",
+        "label": "Display name",
+        "desc": "username: the name shown in sessions; leave empty to use the system user name",
+        "kind": "text",
+        "value": "",
+        "options": [],
+        "hints": [],
+        "excludes": []
+      },
+      {
+        "key": "permission.edit",
+        "group": "Permissions",
+        "label": "Edit files",
+        "desc": "permission.edit: edit / write / patch and other file-editing tools",
+        "kind": "select",
+        "value": "allow",
+        "options": [
+          "allow",
+          "ask",
+          "deny"
+        ],
+        "hints": [
+          "Allow",
+          "Ask each time",
+          "Deny"
+        ],
+        "excludes": []
+      },
+      {
+        "key": "permission.bash",
+        "group": "Permissions",
+        "label": "Run commands",
+        "desc": "permission.bash: run shell commands",
+        "kind": "select",
+        "value": "allow",
+        "options": [
+          "allow",
+          "ask",
+          "deny"
+        ],
+        "hints": [
+          "Allow",
+          "Ask each time",
+          "Deny"
+        ],
+        "excludes": []
+      },
+      {
+        "key": "permission.webfetch",
+        "group": "Permissions",
+        "label": "Fetch web pages",
+        "desc": "permission.webfetch: read URL contents",
+        "kind": "select",
+        "value": "allow",
+        "options": [
+          "allow",
+          "ask",
+          "deny"
+        ],
+        "hints": [
+          "Allow",
+          "Ask each time",
+          "Deny"
+        ],
+        "excludes": []
+      },
+      {
+        "key": "permission.external_directory",
+        "group": "Permissions",
+        "label": "Access outside the project",
+        "desc": "permission.external_directory: read and write files outside the working directory",
+        "kind": "select",
+        "value": "allow",
+        "options": [
+          "allow",
+          "ask",
+          "deny"
+        ],
+        "hints": [
+          "Allow",
+          "Ask each time",
+          "Deny"
+        ],
+        "excludes": []
+      },
+      {
+        "key": "instructions",
+        "group": "Instructions & files",
+        "label": "Extra instruction files",
+        "desc": "instructions: one path or glob per line (e.g. CONTRIBUTING.md, docs/*.md); their content is added to the system prompt",
+        "kind": "list",
+        "value": [],
+        "options": [],
+        "hints": [],
+        "excludes": []
+      },
+      {
+        "key": "watcher.ignore",
+        "group": "Instructions & files",
+        "label": "File watcher ignore",
+        "desc": "watcher.ignore: one glob per line (e.g. node_modules/**, dist/**)",
+        "kind": "list",
+        "value": [],
+        "options": [],
+        "hints": [],
+        "excludes": []
+      }
+    ],
+    "current": [
+      {
+        "k": "Custom providers",
+        "v": "DeepSeek, Kimi, OpenRouter",
+        "mono": false
+      },
+      {
+        "k": "Default model",
+        "v": "-",
+        "mono": true
+      },
+      {
+        "k": "Small model",
+        "v": "-",
+        "mono": true
+      },
+      {
+        "k": "Visible models",
+        "v": "7",
+        "mono": false
+      },
+      {
+        "k": "Config file",
+        "v": "~/.config/opencode/opencode.json",
+        "mono": true
+      }
+    ],
+    "currentModel": null,
+    "notes": [],
+    "readonly": false,
+    "fixedPending": false,
+    "fixedPrompt": false,
+    "restartable": false,
+    "modelFields": [
+      {
+        "key": "/modalities/input",
+        "gid": "io",
+        "group": "Input",
+        "label": "Can read",
+        "desc": "modalities.input: the input types the model accepts. When unset, OpenCode uses its built-in model info; custom models are usually treated as text-only.",
+        "kind": "chips",
+        "options": [
+          "text",
+          "image",
+          "pdf",
+          "video",
+          "audio"
+        ],
+        "hints": [
+          "Text",
+          "Images",
+          "PDF",
+          "Video",
+          "Audio"
+        ],
+        "caps": []
+      },
+      {
+        "key": "/attachment",
+        "gid": "io",
+        "group": "Input",
+        "label": "Allow attachments",
+        "desc": "attachment: files (images, PDFs, etc.) can be attached in the conversation.",
+        "kind": "bool",
+        "options": [],
+        "hints": [],
+        "caps": [
+          "Allow attachments"
+        ]
+      },
+      {
+        "key": "/reasoning",
+        "gid": "gen",
+        "group": "Generation",
+        "label": "Reasoning model",
+        "desc": "reasoning: the model outputs its thinking.",
+        "kind": "bool",
+        "options": [],
+        "hints": [],
+        "caps": []
+      },
+      {
+        "key": "/tool_call",
+        "gid": "gen",
+        "group": "Generation",
+        "label": "Tool calls",
+        "desc": "tool_call: supports function/tool calls; when off, OpenCode gives it no tools.",
+        "kind": "bool",
+        "options": [],
+        "hints": [],
+        "caps": []
+      },
+      {
+        "key": "/temperature",
+        "gid": "gen",
+        "group": "Generation",
+        "label": "Supports temperature",
+        "desc": "temperature: requests may include a temperature parameter.",
+        "kind": "bool",
+        "options": [],
+        "hints": [],
+        "caps": []
+      },
+      {
+        "key": "/limit/output",
+        "gid": "gen",
+        "group": "Generation",
+        "label": "Max output",
+        "desc": "limit.output: the maximum tokens in one reply. OpenCode requires context and max output to be set together; if only one is filled in, the other gets its default (output 32000, context 128000).",
+        "kind": "number",
+        "options": [],
+        "hints": [],
+        "caps": []
+      }
+    ],
+    "launch": null,
+    "webUi": false,
+    "plugins": [],
+    "issues": [],
+    "signIn": null,
+    "accountOnly": false
+  },
+  {
+    "id": "gemini",
+    "name": "Gemini CLI",
+    "installed": true,
+    "version": "0.31.0",
+    "running": false,
+    "mode": "single",
+    "configDir": "~/.gemini",
+    "files": [
+      "~/.gemini/settings.json",
+      "~/.gemini/.env"
+    ],
+    "currentProvider": "google",
+    "providers": [
+      {
+        "id": "google",
+        "name": "Google account sign-in",
+        "baseUrl": null,
+        "host": "Google account (oauth-personal)",
+        "apis": [
+          "Gemini"
+        ],
+        "builtin": true,
+        "enabled": true,
+        "compatible": true,
+        "reason": null,
+        "models": [],
+        "details": [
+          {
+            "k": "Authentication",
+            "v": "security.auth.selectedType = oauth-personal (credentials in ~/.gemini/oauth_creds.json)",
+            "mono": false
+          },
+          {
+            "k": "Note",
+            "v": "Leaves GOOGLE_GEMINI_BASE_URL / GEMINI_API_KEY unset; uses the Google account and official models",
+            "mono": false
+          }
+        ],
+        "editable": false,
+        "api": "gemini",
+        "hasKey": true,
+        "keyFp": null,
+        "keyHint": null,
+        "officialAuth": false,
+        "probeUrl": "https://cloudcode-pa.googleapis.com/v1internal"
+      }
+    ],
+    "catalog": null,
+    "catalogFile": null,
+    "settings": [
+      {
+        "key": "autoupdate",
+        "group": "Gemini CLI",
+        "label": "Auto-update",
+        "desc": "general.enableAutoUpdate: update Gemini CLI automatically on start",
+        "kind": "bool",
+        "value": true,
+        "options": [],
+        "hints": [],
+        "excludes": []
+      },
+      {
+        "key": "usage_stats",
+        "group": "Gemini CLI",
+        "label": "Send usage statistics",
+        "desc": "privacy.usageStatisticsEnabled: send usage statistics to Google (turning it off is recommended with a relay)",
+        "kind": "bool",
+        "value": true,
+        "options": [],
+        "hints": [],
+        "excludes": []
+      }
+    ],
+    "current": [
+      {
+        "k": "Provider",
+        "v": "Google account sign-in",
+        "mono": false
+      },
+      {
+        "k": "selectedType",
+        "v": "oauth-personal",
+        "mono": true
+      },
+      {
+        "k": "GOOGLE_GEMINI_BASE_URL",
+        "v": "-",
+        "mono": true
+      },
+      {
+        "k": "model.name",
+        "v": "- (default)",
+        "mono": true
+      }
+    ],
+    "currentModel": null,
+    "notes": [
+      "Changes apply to newly started gemini sessions.",
+      "When the project directory (or a parent) has a .env, Gemini CLI reads that instead of ~/.gemini/.env."
+    ],
+    "readonly": false,
+    "fixedPending": false,
+    "fixedPrompt": false,
+    "restartable": false,
+    "modelFields": [],
+    "launch": null,
+    "webUi": false,
+    "plugins": [],
+    "issues": [],
+    "signIn": null,
+    "accountOnly": false
+  },
+  {
+    "id": "qwen",
+    "name": "Qwen Code",
+    "installed": true,
+    "version": "0.9.1",
+    "running": false,
+    "mode": "multi",
+    "configDir": "~/.qwen",
+    "files": [
+      "~/.qwen/settings.json",
+      "~/.qwen/.env"
+    ],
+    "currentProvider": null,
+    "providers": [
+      {
+        "id": "dashscope",
+        "name": "DashScope",
+        "baseUrl": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+        "host": "dashscope.aliyuncs.com/compatible-mode/v1",
+        "apis": [
+          "Chat"
+        ],
+        "builtin": false,
+        "enabled": true,
+        "compatible": true,
+        "reason": null,
+        "models": [
+          {
+            "id": "qwen3.8-max",
+            "visible": true,
+            "readonly": false,
+            "tags": [],
+            "ctx": "1M",
+            "name": "qwen3.8-max",
+            "context": 1000000,
+            "deletable": true,
+            "extra": {
+              "/generationConfig/modalities/audio": false,
+              "/generationConfig/modalities/image": true,
+              "/generationConfig/modalities/pdf": true,
+              "/generationConfig/modalities/video": true,
+              "/generationConfig/samplingParams/max_tokens": 131072
+            }
+          },
+          {
+            "id": "qwen3.8-coder-plus",
+            "visible": true,
+            "readonly": false,
+            "tags": [],
+            "ctx": null,
+            "name": "qwen3.8-coder-plus",
+            "context": null,
+            "deletable": true,
+            "extra": {}
+          }
+        ],
+        "details": [
+          {
+            "k": "Config location",
+            "v": "modelProviders.openai (2 entries)",
+            "mono": true
+          },
+          {
+            "k": "envKey",
+            "v": "AGENTPLUS_DASHSCOPE_API_KEY",
+            "mono": true
+          },
+          {
+            "k": "API key",
+            "v": "Environment variable AGENTPLUS_DASHSCOPE_API_KEY · set in the env block of settings.json",
+            "mono": false
+          },
+          {
+            "k": "Status",
+            "v": "Enabled",
+            "mono": false
+          }
+        ],
+        "editable": true,
+        "api": "chat",
+        "hasKey": true,
+        "keyFp": "824c6e426f",
+        "keyHint": "••••e2b8",
+        "officialAuth": false,
+        "probeUrl": null
+      },
+      {
+        "id": "deepseek",
+        "name": "DeepSeek",
+        "baseUrl": "https://api.deepseek.com/v1",
+        "host": "api.deepseek.com/v1",
+        "apis": [
+          "Chat"
+        ],
+        "builtin": false,
+        "enabled": true,
+        "compatible": true,
+        "reason": null,
+        "models": [
+          {
+            "id": "deepseek-v4-pro",
+            "visible": true,
+            "readonly": false,
+            "tags": [],
+            "ctx": "1M",
+            "name": "deepseek-v4-pro",
+            "context": 1000000,
+            "deletable": true,
+            "extra": {
+              "/generationConfig/modalities/audio": false,
+              "/generationConfig/modalities/image": false,
+              "/generationConfig/modalities/pdf": false,
+              "/generationConfig/modalities/video": false,
+              "/generationConfig/samplingParams/max_tokens": 393216
+            }
+          }
+        ],
+        "details": [
+          {
+            "k": "Config location",
+            "v": "modelProviders.openai (1 entry)",
+            "mono": true
+          },
+          {
+            "k": "envKey",
+            "v": "AGENTPLUS_DEEPSEEK_API_KEY",
+            "mono": true
+          },
+          {
+            "k": "API key",
+            "v": "Environment variable AGENTPLUS_DEEPSEEK_API_KEY · set in the env block of settings.json",
+            "mono": false
+          },
+          {
+            "k": "Status",
+            "v": "Enabled",
+            "mono": false
+          }
+        ],
+        "editable": true,
+        "api": "chat",
+        "hasKey": true,
+        "keyFp": "c826357c58",
+        "keyHint": "••••a7c1",
+        "officialAuth": false,
+        "probeUrl": null
+      }
+    ],
+    "catalog": null,
+    "catalogFile": null,
+    "settings": [
+      {
+        "key": "usage_stats",
+        "group": "Qwen Code",
+        "label": "Send usage statistics",
+        "desc": "privacy.usageStatisticsEnabled: send anonymous usage statistics to Qwen Code",
+        "kind": "bool",
+        "value": true,
+        "options": [],
+        "hints": [],
+        "excludes": []
+      }
+    ],
+    "current": [
+      {
+        "k": "Authentication",
+        "v": "- (not selected)",
+        "mono": true
+      },
+      {
+        "k": "Current model",
+        "v": "-",
+        "mono": true
+      },
+      {
+        "k": "Provider",
+        "v": "-",
+        "mono": false
+      },
+      {
+        "k": "Visible models",
+        "v": "3",
+        "mono": false
+      },
+      {
+        "k": "Config file",
+        "v": "~/.qwen/settings.json",
+        "mono": true
+      }
+    ],
+    "currentModel": null,
+    "notes": [
+      "Qwen Code hot-reloads modelProviders; pick models with /model in Qwen Code.",
+      "API keys are written to the env block of settings.json (in the variable named by envKey), never into model entries."
+    ],
+    "readonly": false,
+    "fixedPending": false,
+    "fixedPrompt": false,
+    "restartable": false,
+    "modelFields": [
+      {
+        "key": "/generationConfig/modalities/image",
+        "gid": "io",
+        "group": "Input",
+        "label": "Read images",
+        "desc": "generationConfig.modalities.image. When none of the four is set, Qwen Code guesses from the model name; once any is set, the ones not turned on are treated as unsupported.",
+        "kind": "bool",
+        "options": [],
+        "hints": [],
+        "caps": [
+          "Images"
+        ]
+      },
+      {
+        "key": "/generationConfig/modalities/pdf",
+        "gid": "io",
+        "group": "Input",
+        "label": "Read PDF",
+        "desc": "generationConfig.modalities.pdf",
+        "kind": "bool",
+        "options": [],
+        "hints": [],
+        "caps": [
+          "PDF"
+        ]
+      },
+      {
+        "key": "/generationConfig/modalities/video",
+        "gid": "io",
+        "group": "Input",
+        "label": "Read video",
+        "desc": "generationConfig.modalities.video",
+        "kind": "bool",
+        "options": [],
+        "hints": [],
+        "caps": [
+          "Video"
+        ]
+      },
+      {
+        "key": "/generationConfig/modalities/audio",
+        "gid": "io",
+        "group": "Input",
+        "label": "Read audio",
+        "desc": "generationConfig.modalities.audio",
+        "kind": "bool",
+        "options": [],
+        "hints": [],
+        "caps": [
+          "Audio"
+        ]
+      },
+      {
+        "key": "/generationConfig/samplingParams/max_tokens",
+        "gid": "gen",
+        "group": "Generation",
+        "label": "Max output",
+        "desc": "generationConfig.samplingParams.max_tokens: the maximum tokens in one reply.",
+        "kind": "number",
+        "options": [],
+        "hints": [],
+        "caps": []
+      }
+    ],
+    "launch": null,
+    "webUi": false,
+    "plugins": [],
+    "issues": [],
+    "signIn": null,
+    "accountOnly": false
+  }
+]

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { api } from "./api";
-import { normalizePrefs, syncTrayTheme } from "./prefs";
+import { normalizePrefs, syncTrayTheme, withEmbedPrefs } from "./prefs";
 
 vi.mock("./api", () => ({ api: { setTrayDark: vi.fn() } }));
 
@@ -62,5 +62,19 @@ describe("normalizePrefs", () => {
 
   it("forgets keys it doesn't know", () => {
     expect(Object.keys(normalizePrefs({ stale: 1 }))).not.toContain("stale");
+  });
+});
+
+describe("withEmbedPrefs", () => {
+  const base = normalizePrefs({ lang: "zh", theme: "light", motion: "reduced" });
+
+  it("takes the language and theme from the URL and keeps the rest", () => {
+    const p = withEmbedPrefs(base, "?lang=en&theme=dark");
+    expect([p.lang, p.theme, p.motion]).toEqual(["en", "dark", "reduced"]);
+  });
+
+  it("keeps the stored values when the URL has none or unknown ones", () => {
+    expect(withEmbedPrefs(base, "")).toEqual(base);
+    expect(withEmbedPrefs(base, "?lang=fr&theme=neon")).toEqual(base);
   });
 });
