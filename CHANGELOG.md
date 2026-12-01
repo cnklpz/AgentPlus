@@ -2,6 +2,16 @@
 
 Each version gets one section headed `## <version>`. On release, the text of that section becomes the GitHub release notes and is shown in AgentPlus's in-app update prompt, so it is written in both English and Chinese.
 
+## 0.6.4
+
+- 归因测试升级到 ModelTrace v6 指纹库，可测 gpt-6.2-sol、gpt-6.2-astra、gpt-6.1-sol 和 gpt-6.1-terra，候选模型增至 22 个
+- 结果直接给出「归因为某模型」或「未能归因」及原因，并显示归于库外来源的概率；不再显示校准系数 β，旧的历史记录照常显示
+- 挑战题改用新版措辞，要求的数字个数改为 308–342 个
+
+- The attribution test moves to the ModelTrace v6 fingerprint bank and can test gpt-6.2-sol, gpt-6.2-astra, gpt-6.1-sol and gpt-6.1-terra, for 22 candidates
+- Results now say "Attributed to" a model or "No model named" with the reason, and show the share left for a source outside the bank; the calibration β is no longer shown, while older history entries still show theirs
+- Challenges use the new wording and ask for 308–342 numbers
+
 ## 0.6.3
 
 - 内置模型信息新增 gpt-6.1 和 gpt-6.2；OpenAI 相关预设改为提供 gpt-6.2-sol 和 gpt-6.2-astra
