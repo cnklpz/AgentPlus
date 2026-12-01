@@ -1,6 +1,6 @@
 // Regenerates src/attribution/fixtures/reference.json: fixed model answers scored by the
-// ORIGINAL ModelTrace JavaScript core, so the TypeScript port is checked against the
-// reference implementation rather than against itself.
+// ORIGINAL ModelTrace JavaScript core, so the wrapper around the copied core and the
+// TypeScript port of the challenge generator are checked against the reference.
 //
 //   node scripts/attribution-fixtures.mjs <path to a ModelTrace checkout>
 //
@@ -10,7 +10,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
-const COMMIT = "6cd4a8ff0f3f4e49d6d6969dd2fbadfa1569fde2";
+const COMMIT = "09a0ae5009d943aa6cb5dd3c914b83b7e70826ac";
 const root = process.argv[2];
 if (!root) {
   console.error("usage: node scripts/attribution-fixtures.mjs <ModelTrace checkout>");
@@ -96,7 +96,7 @@ const CASES = [
     ],
   },
   {
-    name: "four answers use the three-query calibration",
+    name: "four answers",
     outputs: [301, 302, 303, 304].map((n, i) => out(commas(draw("claude-sonnet-5", n, 51 + i)), n)),
   },
   {
@@ -111,6 +111,13 @@ const CASES = [
     name: "words split a run; the longest run counts",
     outputs: [out(`${commas(opus.slice(0, 100))} and then ${commas(opus.slice(100))}`, 329)],
   },
+  {
+    name: "gpt-6.2-sol, three answers",
+    outputs: [out(commas(draw("gpt-6.2-sol", 315, 91)), 315), out(commas(draw("gpt-6.2-sol", 330, 92)), 330), out(commas(draw("gpt-6.2-sol", 341, 93)), 341)],
+  },
+  { name: "gpt-6.2-astra, one answer", outputs: [out(commas(draw("gpt-6.2-astra", 322, 94)), 322)] },
+  // Close siblings: the top candidate doesn't lead the runner-up by enough to be named.
+  { name: "too close to a sibling", outputs: [out(commas(draw("gpt-6.1-sol", 320, 192)), 320)] },
   { name: "no expected count: minimum is 80", outputs: [out(commas(draw("gpt-5.6-luna", 90, 71)), 0)] },
   { name: "nothing usable", outputs: [out("I can't help with that.", 300), out(commas(draw("gpt-5.5", 150, 81)), 300)] },
 ];

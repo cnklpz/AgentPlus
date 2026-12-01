@@ -3,11 +3,13 @@ import raw from "./unified_bank.json?raw";
 import reference from "./fixtures/reference.json";
 import type { AttributionSample, AttributionTarget } from "../api";
 import { BANK_SOURCE, parseBank } from "./bank";
+import { loadEngine } from "./core";
 import type { Challenge } from "./challenge";
 import { type HistoryEntry, historyEntry, outcome, parseHistory, summarize } from "./history";
 import { CancelToken, runAttribution } from "./run";
 
 const bank = parseBank(raw);
+await loadEngine();
 const c = reference.cases.find((x) => x.name === "answers from different candidates")!;
 const challenges: Challenge[] = c.outputs.map((o, i) => ({ id: `c${i}`, expectedCount: o.expected_count, prompt: `p${i}` }));
 const ok = (text: string): AttributionSample => ({ ok: true, text, kind: null, error: null, status: 200, requests: 1, ms: 5, usage: null });
@@ -32,8 +34,11 @@ describe("history entries", () => {
     expect(rank).toBeGreaterThan(1);
     expect(e.scores!.own).toEqual({ probability: want[rank - 1].probability, rank });
     expect(e.scores!.top.map((x) => x.model)).toEqual(want.slice(0, 3).map((x) => x.model));
-    expect(e.scores!.candidates).toBe(18);
-    expect(e.scores!.calibration.queries).toBe("3");
+    expect(e.scores!.candidates).toBe(22);
+    const ref = c.result as { unknown_probability: number; reject_reason: string | null };
+    expect(e.scores!.unknown).toBeCloseTo(ref.unknown_probability, 12);
+    expect(e.scores!.decision).toEqual({ accepted: false, model: null, reason: "outsideLibrary" });
+    expect(e.scores!.calibration).toBeUndefined();
     expect([e.model, e.candidate, e.provider, e.forward, e.bank]).toEqual(["openai/gpt-5.4", "gpt-5.4", "relay", null, BANK_SOURCE.commit]);
     expect(outcome(e)).toBe("complete");
     // No answer text is kept.
@@ -43,7 +48,7 @@ describe("history entries", () => {
   it("record partial, failed and cancelled runs as such", async () => {
     const fail: AttributionSample = { ok: false, text: null, kind: "timeout", error: "timed out", status: null, requests: 1, ms: 300_000, usage: null };
     const partial = summarize(await report([ok(c.outputs[0].text), fail, ok(c.outputs[2].text)]), "gpt-5.4");
-    expect([outcome(partial), partial.valid, partial.scores!.calibration.queries]).toEqual(["incomplete", 2, "2"]);
+    expect([outcome(partial), partial.valid]).toEqual(["incomplete", 2]);
     const failed = summarize(await report([fail, fail, fail]), "gpt-5.4");
     expect([outcome(failed), failed.scores]).toEqual(["failed", null]);
     const token = new CancelToken();
@@ -59,5 +64,24 @@ describe("history entries", () => {
       stored({ ...e, scores: { ...e.scores, own: { probability: 2, rank: 1 } } }), newer]);
     expect(got.map((x: HistoryEntry) => x.at)).toEqual([2000, 1000]);
     expect(got[1]).toEqual(older);
+    // A damaged verdict is left out too.
+    expect(parseHistory([stored({ ...e, scores: { ...e.scores, unknown: 1.5 } }), stored({ ...e, scores: { ...e.scores, decision: { accepted: "yes" } } })])).toEqual([]);
+  });
+
+  it("still reads entries kept with the older bank (calibration, no verdict)", () => {
+    const old = {
+      v: 1, id: "1", at: 1000, agent: "codex", provider: "relay", providerName: null, model: "gpt-5.5", candidate: "gpt-5.5", api: "responses",
+      url: "https://relay.example.com/v1/responses", forward: null, bank: "6cd4a8ff0f3f4e49d6d6969dd2fbadfa1569fde2",
+      requested: 1, requests: 1, requestsExact: true, valid: 1, cancelled: false,
+      rows: [{ index: 1, expectedCount: 300, status: "valid", kind: null, error: null, httpStatus: 200, requests: 1, ms: 5, parsedNumbers: 300, minimumNumbers: 165 }],
+      scores: {
+        own: { probability: 0.9, rank: 1 }, candidates: 18, top: [{ model: "gpt-5.5", displayName: "gpt-5.5", probability: 0.9 }],
+        families: [{ family: "gpt", displayName: "GPT", probability: 0.95 }], calibration: { queries: "1", beta: 1.2 },
+      },
+    };
+    const [got] = parseHistory([old]);
+    expect(got.scores!.calibration).toEqual({ queries: "1", beta: 1.2 });
+    expect(got.scores!.decision).toBeUndefined();
+    expect(parseHistory([{ ...old, scores: { ...old.scores, calibration: { queries: 1 } } }])).toEqual([]);
   });
 });

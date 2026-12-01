@@ -2,7 +2,7 @@
 // attribution::history); they are built here from a finished run, and every entry read back
 // is checked: one that doesn't fit (another version, a damaged file) is left out.
 import type { AttributionTarget } from "../api";
-import { candidateStanding } from "./core";
+import { type RejectCode, candidateStanding } from "./core";
 import type { RunReport, SampleRow, SampleStatus } from "./run";
 
 export const HISTORY_VERSION = 1;
@@ -24,7 +24,12 @@ export interface ResultSummary {
     candidates: number;
     top: { model: string; displayName: string; probability: number }[];
     families: { family: string; displayName: string; probability: number }[];
-    calibration: { queries: string; beta: number };
+    /** Probability of a source outside the bank (from bank v6 on). */
+    unknown?: number;
+    /** Whether a candidate was named (from bank v6 on). */
+    decision?: { accepted: boolean; model: string | null; reason: RejectCode | null };
+    /** The softmax temperature used: only entries kept with the older bank have one. */
+    calibration?: { queries: string; beta: number };
   } | null;
 }
 
@@ -67,7 +72,8 @@ export function summarize(r: RunReport, candidate: string): ResultSummary {
       candidates: a.results.length,
       top: a.results.slice(0, TOP).map((x) => ({ model: x.model, displayName: x.displayName, probability: x.probability })),
       families: a.families.map((f) => ({ ...f })),
-      calibration: { ...a.calibration },
+      unknown: a.unknownProbability,
+      decision: { accepted: a.decision.accepted, model: a.decision.model, reason: a.decision.reason },
     },
   };
 }
@@ -105,6 +111,7 @@ const num = (v: unknown) => typeof v === "number" && Number.isFinite(v);
 const strOrNull = (v: unknown) => v === null || str(v);
 const numOrNull = (v: unknown) => v === null || num(v);
 const prob = (v: unknown) => num(v) && (v as number) >= 0 && (v as number) <= 1;
+const REJECT_CODES: readonly RejectCode[] = ["outsideLibrary", "rivalTooClose", "belowFloor"];
 
 function isRow(v: unknown): boolean {
   return isObj(v) && num(v.index) && num(v.expectedCount) && STATUSES.includes(v.status as SampleStatus) && strOrNull(v.kind) && strOrNull(v.error)
@@ -113,12 +120,16 @@ function isRow(v: unknown): boolean {
 
 function isScores(v: unknown): boolean {
   if (v === null) return true;
-  if (!isObj(v) || !num(v.candidates) || !Array.isArray(v.top) || !Array.isArray(v.families) || !isObj(v.calibration)) return false;
+  if (!isObj(v) || !num(v.candidates) || !Array.isArray(v.top) || !Array.isArray(v.families)) return false;
   const own = v.own;
   if (own !== null && !(isObj(own) && prob(own.probability) && num(own.rank))) return false;
+  // Entries kept with the older bank have a calibration and no verdict; newer ones the reverse.
+  const { calibration: cal, decision: d } = v;
+  if (cal !== undefined && !(isObj(cal) && str(cal.queries) && num(cal.beta))) return false;
+  if (v.unknown !== undefined && !prob(v.unknown)) return false;
+  if (d !== undefined && !(isObj(d) && typeof d.accepted === "boolean" && strOrNull(d.model) && (d.reason === null || REJECT_CODES.includes(d.reason as RejectCode)))) return false;
   return v.top.every((x) => isObj(x) && str(x.model) && str(x.displayName) && prob(x.probability))
-    && v.families.every((x) => isObj(x) && str(x.family) && str(x.displayName) && prob(x.probability))
-    && str(v.calibration.queries) && num(v.calibration.beta);
+    && v.families.every((x) => isObj(x) && str(x.family) && str(x.displayName) && prob(x.probability));
 }
 
 function isEntry(v: unknown): v is HistoryEntry {

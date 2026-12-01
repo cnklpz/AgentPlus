@@ -1,27 +1,30 @@
 # Model attribution: third-party notice
 
-The attribution test scores answers with a port of [ModelTrace](https://github.com/xqy2006/ModelTrace)
+The attribution test scores answers with the code of [ModelTrace](https://github.com/xqy2006/ModelTrace)
 by xqy2006, used under the MIT License (full text in `LICENSE-ModelTrace.txt`, also shown in the
 attribution dialog under "Source and license").
 
-Pinned commit: `6cd4a8ff0f3f4e49d6d6969dd2fbadfa1569fde2`
+Pinned commit: `09a0ae5009d943aa6cb5dd3c914b83b7e70826ac` (the "Absolute-Dominance v6" bank)
 
 | File here | Upstream file | Upstream blob SHA-256 (LF) |
 |---|---|---|
-| `unified_bank.json` (verbatim copy) | `data/unified_bank.json` | `f267d0513aa06981d024ec5394746fceddf44e4e8a75fa6bf8304255f4b32d6d` |
+| `unified_bank.json` (verbatim copy) | `data/unified_bank.json` | `77e3a4b469ffdd8de4a546cc790cf71b72caf6e3de777ccb82e2ce9d39b697f7` |
+| `fingerprint-core.js` (verbatim copy) | `static/fingerprint-core.js` | `41d2db86d6a9cf6b1e8a4b6e57bf334279babcd2cecfd9c4800fe3e7a8bf72f8` |
 | `LICENSE-ModelTrace.txt` (verbatim copy) | `LICENSE` | `238afb57e498990742f84b9ce6167b4e256ac06104a9938ce953bc41c14bea51` |
-| `core.ts` (TypeScript port) | `static/fingerprint-core.js` | `83fa5bd611e18f8339122582335123c8ea168ed242298bb31f4e363abeeb6e4a` |
-| `challenge.ts` (TypeScript port) | `static/challenge-browser.js` | `4a3868c9fe237cabde92f0d2bffaf32118f558f7a43fcc336874fecd2bf6be39` |
+| `challenge.ts` (TypeScript port) | `static/challenge-browser.js` | `5d24f43c68f0f206d10b1bbdadd8b4903e600ba121bbc15f93f35cd0663425a2` |
 
-`bank.test.ts` checks the bundled bank against the hash above; the app never downloads a bank and
-never contacts ModelTrace.
+`bank.test.ts` and `core.test.ts` check the copied bank and core against the hashes above; the
+app never downloads a bank and never contacts ModelTrace.
 
-The ports keep the reference semantics: parser, minimum answer length
-(`max(80, ceil(0.55 × requested))`), Hellinger and ordered-block features with the nuisance
-projections and bank weights, per-answer scores averaged before one global softmax, and the
-calibration temperature for the number of valid answers. Differences are only in form: camelCase
-result fields, errors with stable codes instead of Chinese messages, `cv_accuracy` and the method
-label left out of the result, and an injectable random source for the challenge generator.
+The scoring core is used as is, not ported: v6 is a large numeric model (sequence features,
+per-view scores, an unknown-source class and an accept/reject rule), and a copy keeps it
+bit-exact. `fingerprint-core.d.ts` declares what AgentPlus calls. `core.ts` wraps it: it applies
+the reference's minimum answer length (`max(80, ceil(0.55 × requested))`) to raise a stable
+`noValidOutputs` error instead of the core's Chinese message, scores at the default operating
+point, and returns camelCase fields with reject reasons as codes instead of Chinese text.
+
+`challenge.ts` ports the prompt generator: the same pieces, and the same random draws in the
+same order, with an injectable random source.
 
 `fixtures/reference.json` holds fixed answers with the results the original JavaScript computed
 for them. Regenerate it from a ModelTrace checkout at the pinned commit with:
@@ -30,6 +33,7 @@ for them. Regenerate it from a ModelTrace checkout at the pinned commit with:
 node scripts/attribution-fixtures.mjs <path to ModelTrace>
 ```
 
-To move to a newer bank: copy the new `data/unified_bank.json`, update the commit and hash here
-and in `bank.ts` (`BANK_SOURCE`), re-check `core.ts` / `challenge.ts` against the new upstream
+To move to a newer bank: copy the new `data/unified_bank.json` and `static/fingerprint-core.js`,
+update the commit and hashes here, in `bank.ts` (`BANK_SOURCE`) and in `core.test.ts`
+(`CORE_SHA256`), check `fingerprint-core.d.ts` and `challenge.ts` against the new upstream
 sources, regenerate the fixture, and review `ALIASES` in `bank.ts`.

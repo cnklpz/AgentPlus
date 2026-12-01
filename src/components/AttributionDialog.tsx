@@ -337,6 +337,7 @@ function SummaryView({ s, candidate, done }: { s: ResultSummary; candidate: stri
       )}
       {sc && sc.own && best && (
         <>
+          {sc.decision && <VerdictView d={sc.decision} unknown={sc.unknown} names={sc.top} />}
           <div className="attr-head">
             <div className="attr-stat">
               <span className="tiny muted">{t("attributionDialog.thisModel", { id: candidate })}</span>
@@ -363,6 +364,7 @@ function SummaryView({ s, candidate, done }: { s: ResultSummary; candidate: stri
           <div className="tiny muted">
             {t("attributionDialog.families")}{" "}
             {sc.families.map((f) => `${f.displayName} ${pct(f.probability)}`).join(t("common.listSep"))}
+            {sc.unknown !== undefined && <> · {t("attributionDialog.unknownSource", { value: pct(sc.unknown) })}</>}
           </div>
         </>
       )}
@@ -371,9 +373,34 @@ function SummaryView({ s, candidate, done }: { s: ResultSummary; candidate: stri
       </div>
       <div className="tiny muted">
         {t(s.requestsExact ? "attributionDialog.stats" : "attributionDialog.statsAtLeast", { requests: s.requests, valid: s.valid, n: s.requested })}
-        {sc && <> · {tn("attributionDialog.calibration", Number(sc.calibration.queries), { beta: sc.calibration.beta.toLocaleString(locale(), { maximumFractionDigits: 2 }) })}</>}
+        {sc?.calibration && <> · {tn("attributionDialog.calibration", Number(sc.calibration.queries), { beta: sc.calibration.beta.toLocaleString(locale(), { maximumFractionDigits: 2 }) })}</>}
       </div>
       {sc && <div className="tiny attr-disclaimer">{t("attributionDialog.disclaimer")}</div>}
+    </div>
+  );
+}
+
+type Scores = NonNullable<ResultSummary["scores"]>;
+
+/** Whether the scoring named a model, or why it declined to. */
+function VerdictView({ d, unknown, names }: { d: NonNullable<Scores["decision"]>; unknown: number | undefined; names: Scores["top"] }) {
+  if (d.accepted && d.model) {
+    const name = names.find((x) => x.model === d.model)?.displayName ?? d.model;
+    return (
+      <div className="ptest-res good">
+        <strong>{t("attributionDialog.verdictAccepted", { model: name })}</strong>
+      </div>
+    );
+  }
+  const why = d.reason === "outsideLibrary" && unknown !== undefined
+    ? t("attributionDialog.rejectOutside", { value: pct(unknown) })
+    : d.reason === "rivalTooClose" ? t("attributionDialog.rejectRival")
+    : d.reason === "belowFloor" ? t("attributionDialog.rejectFloor")
+    : null;
+  return (
+    <div className="ptest-res attr-warn">
+      <strong>{t("attributionDialog.verdictRejected")}</strong>
+      {why && <span className="tiny">{why}</span>}
     </div>
   );
 }

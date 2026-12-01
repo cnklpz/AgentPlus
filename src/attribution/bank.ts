@@ -1,17 +1,20 @@
 // The fingerprint bank shipped with the app (ModelTrace data/unified_bank.json at a pinned
-// commit, see NOTICE.md): loading, strict validation, and which model ids it can attribute.
-import { AttributionError, DIMENSION } from "./core";
+// commit, see NOTICE.md): loading, validation, and which model ids it can attribute.
+import { AttributionError, DIMENSION, loadEngine } from "./core";
 
 /** Where the bundled bank comes from. `sha256` is of the upstream blob (LF line ends). */
 export const BANK_SOURCE = {
   repository: "https://github.com/xqy2006/ModelTrace",
-  commit: "6cd4a8ff0f3f4e49d6d6969dd2fbadfa1569fde2",
+  commit: "09a0ae5009d943aa6cb5dd3c914b83b7e70826ac",
   path: "data/unified_bank.json",
-  sha256: "f267d0513aa06981d024ec5394746fceddf44e4e8a75fa6bf8304255f4b32d6d",
+  sha256: "77e3a4b469ffdd8de4a546cc790cf71b72caf6e3de777ccb82e2ce9d39b697f7",
 } as const;
 
-/** Length of the ordered-block feature: 4 blocks × 16 value bins + 10 final digits. */
-export const ORDERED_DIMENSION = 4 * 16 + 10;
+/** The bank format the copied core reads (`v6_portable.schema`). */
+export const PORTABLE_SCHEMA = "absolute_dominance_v6.portable.1";
+
+/** Parts of `v6_portable` the core decodes; their insides are the core's own business. */
+const PORTABLE_PARTS = ["hazard", "ar_b0", "ar_a0", "rv_coefs", "rv_shared", "psi_splines", "pvs", "vmfs", "kr_mm", "ref_et", "sref_b4", "theta_1", "theta_3"] as const;
 
 export interface BankModel {
   id: string;
@@ -21,20 +24,9 @@ export interface BankModel {
   counts: number[];
 }
 
-interface Projection {
-  feature_mean: number[];
-  feature_scale: number[];
-  nuisance_basis: number[][];
-  centroids: number[][];
-}
-
 export interface Bank {
   models: BankModel[];
-  robust: {
-    hellinger: Projection;
-    ordered_blocks?: Projection & { weight: number; environment_centroids: number[][][] };
-  };
-  calibration: Record<"1" | "2" | "3", { beta: number }>;
+  v6_portable: { schema: string; M: number; present_sources: string[] } & Record<string, unknown>;
 }
 
 type Json = Record<string, unknown>;
@@ -50,26 +42,11 @@ function vector(v: unknown, length: number, path: string): number[] {
   return v as number[];
 }
 
-function matrix(v: unknown, rows: number | null, length: number, path: string): number[][] {
-  if (!Array.isArray(v) || (rows !== null && v.length !== rows)) bad(path);
-  return (v as unknown[]).map((row, i) => vector(row, length, `${path}[${i}]`));
-}
-
-function projection(v: unknown, models: number, length: number, path: string): Projection {
-  const p = obj(v, path);
-  vector(p.feature_mean, length, `${path}.feature_mean`);
-  const scale = vector(p.feature_scale, length, `${path}.feature_scale`);
-  // Every feature is divided by its scale.
-  scale.forEach((x, i) => { if (x === 0) bad(`${path}.feature_scale[${i}]`); });
-  matrix(p.nuisance_basis, null, length, `${path}.nuisance_basis`);
-  matrix(p.centroids, models, length, `${path}.centroids`);
-  return p as unknown as Projection;
-}
-
 /**
- * Checks everything scoring reads: candidates with 355 counts each, the projections sized for
- * them, and a finite positive temperature for 1, 2 and 3 answers. Anything missing or
- * malformed throws `bankInvalid` with the path; nothing is filled in with a default.
+ * Checks what the wrapper relies on: candidates with 355 counts each, and a v6 portable bank
+ * of the known format whose sources are exactly those candidates, with a finite positive
+ * temperature for 1, 2 and 3 answers. Anything missing or malformed throws `bankInvalid`
+ * with the path; nothing is filled in with a default.
  */
 export function validateBank(raw: unknown): Bank {
   const root = obj(raw, "(root)");
@@ -84,26 +61,18 @@ export function validateBank(raw: unknown): Bank {
     text(model.display_name, `models[${i}].display_name`);
     vector(model.counts, DIMENSION, `models[${i}].counts`);
   });
-  const robust = obj(root.robust, "robust");
-  // Centroid rows follow `models`; a bank whose model_order disagrees would score the wrong rows.
-  if (robust.model_order !== undefined) {
-    const order = robust.model_order;
-    if (!Array.isArray(order) || order.length !== models.length || order.some((id, i) => id !== (models[i] as Json).id)) bad("robust.model_order");
+  const p = obj(root.v6_portable, "v6_portable");
+  if (p.schema !== PORTABLE_SCHEMA) bad("v6_portable.schema");
+  if (p.M !== models.length) bad("v6_portable.M");
+  // The core looks every candidate up in `present_sources` by id: one missing would score as NaN.
+  const sources = p.present_sources;
+  if (!Array.isArray(sources) || sources.length !== models.length || new Set(sources).size !== sources.length || sources.some((s) => !ids.has(s as string))) {
+    bad("v6_portable.present_sources");
   }
-  projection(robust.hellinger, models.length, DIMENSION, "robust.hellinger");
-  if (robust.ordered_blocks !== undefined && robust.ordered_blocks !== null) {
-    const ordered = obj(robust.ordered_blocks, "robust.ordered_blocks");
-    projection(ordered, models.length, ORDERED_DIMENSION, "robust.ordered_blocks");
-    const weight = finite(ordered.weight, "robust.ordered_blocks.weight");
-    if (weight < 0 || weight > 1) bad("robust.ordered_blocks.weight");
-    if (!Array.isArray(ordered.environment_centroids) || !ordered.environment_centroids.length) bad("robust.ordered_blocks.environment_centroids");
-    (ordered.environment_centroids as unknown[]).forEach((env, i) => matrix(env, models.length, ORDERED_DIMENSION, `robust.ordered_blocks.environment_centroids[${i}]`));
+  for (const key of ["tau_1", "tau_2", "tau_3"]) {
+    if (finite(p[key], `v6_portable.${key}`) <= 0) bad(`v6_portable.${key}`);
   }
-  const calibration = obj(root.calibration, "calibration");
-  for (const key of ["1", "2", "3"]) {
-    const beta = finite(obj(calibration[key], `calibration.${key}`).beta, `calibration.${key}.beta`);
-    if (beta <= 0) bad(`calibration.${key}.beta`);
-  }
+  for (const key of PORTABLE_PARTS) if (p[key] === undefined || p[key] === null) bad(`v6_portable.${key}`);
   return root as unknown as Bank;
 }
 
@@ -120,11 +89,13 @@ export function parseBank(raw: string): Bank {
 
 let loading: Promise<Bank> | null = null;
 
-/** The bundled bank, loaded (a separate chunk) and validated once. */
+/** The bundled bank, loaded (a separate chunk) and validated once, with the scoring core. */
 export function loadBank(): Promise<Bank> {
-  loading ??= import("./unified_bank.json?raw")
-    .catch(() => { throw new AttributionError("bankMissing"); })
-    .then((m) => parseBank(m.default))
+  loading ??= Promise.all([
+    import("./unified_bank.json?raw").catch(() => { throw new AttributionError("bankMissing"); }),
+    loadEngine(),
+  ])
+    .then(([m]) => parseBank(m.default))
     .catch((e: unknown) => {
       loading = null;
       throw e;

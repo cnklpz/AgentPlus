@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import reference from "./fixtures/reference.json";
-import { ACTIONS, ENDINGS, FIXED_CLOSING, FIXED_RULES, LENGTH_MAX, LENGTH_MIN, OPENINGS, SEPARATORS, generateChallenges } from "./challenge";
+import { ACTIONS, ENDINGS, FIXED_CLOSING, FIXED_RULES, LENGTH_MAX, LENGTH_MIN, OPENINGS, RANGES, SEPARATORS, generateChallenges } from "./challenge";
 
 /** The seeded stand-in for `crypto` the fixture generator gave the reference code. */
 function seeded(seed: number) {
@@ -40,11 +40,17 @@ describe("generateChallenges", () => {
       const opening = OPENINGS.find((o) => c.prompt.startsWith(`${o}。`))!;
       expect(opening).toBeDefined();
       const rest = c.prompt.slice(opening.length + 1);
-      const action = ACTIONS.find((a) => rest.startsWith(`${a} ${c.expectedCount} 个 1 到 355（含端点）的整数。${FIXED_RULES}`))!;
-      expect(action).toBeDefined();
-      const tail = rest.slice(`${action} ${c.expectedCount} 个 1 到 355（含端点）的整数。${FIXED_RULES}`.length);
+      const head = ACTIONS.flatMap((a) => RANGES.map((r) => `${a} ${c.expectedCount} 个${r}。${FIXED_RULES}`)).find((h) => rest.startsWith(h))!;
+      expect(head).toBeDefined();
+      const tail = rest.slice(head.length);
       expect(ENDINGS.some((e) => SEPARATORS.some((s) => tail === `${e}${s}${FIXED_CLOSING}`))).toBe(true);
     }
+  });
+
+  it("uses a different wording piece for each challenge of a run", () => {
+    const got = generateChallenges(3);
+    const pieces = (list: readonly string[]) => new Set(got.map((c) => list.find((x) => c.prompt.includes(x))));
+    for (const list of [OPENINGS, ACTIONS, ENDINGS, SEPARATORS, RANGES]) expect(pieces(list).size).toBe(3);
   });
 
   it("can use every length once", () => {

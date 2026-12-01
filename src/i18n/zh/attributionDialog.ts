@@ -62,6 +62,12 @@ const zh: typeof en = {
   bestMatch: "最匹配",
   topCandidates: "前三名候选",
   families: "按家族：",
+  unknownSource: "库外来源 {value}",
+  verdictAccepted: "归因为 {model}",
+  verdictRejected: "未能归因",
+  rejectOutside: "回答与指纹库中的模型都不够吻合：{value} 归于库外来源。可能是库里没有这个模型，或系统提示词干扰了回答。",
+  rejectRival: "最匹配的模型领先第二名不够多，无法区分。多测几个样本会有帮助。",
+  rejectFloor: "最匹配模型的概率太低，不足以归因。",
   below: "<{value}",
   rowAsked: "要求 {n} 个数字",
   rowQueued: "排队中",
@@ -75,9 +81,9 @@ const zh: typeof en = {
   stats: "实际请求：{requests} 次 · 有效样本：{valid}/{n}",
   statsAtLeast: "实际请求：至少 {requests} 次 · 有效样本：{valid}/{n}",
   calibration: "按 {n} 个样本校准（β = {beta}）",
-  disclaimer: "匹配度是当前指纹库内的相对归因概率，仅供参考，不代表模型真实性的确定结论。",
+  disclaimer: "概率基于当前指纹库计算，并留出一部分给库外来源。仅供参考，不代表模型真实性的确定结论。",
   sourceLicense: "来源与许可",
-  source: "评分算法移植自 ModelTrace（{commit}），采用 MIT 许可。指纹库（{n} 个候选模型）随应用打包：不在线下载，也不向 ModelTrace 发送任何内容。",
+  source: "评分使用 ModelTrace 的代码（{commit}），采用 MIT 许可。指纹库（{n} 个候选模型）随应用打包：不在线下载，也不向 ModelTrace 发送任何内容。",
 };
 
 export default zh;

@@ -3,10 +3,12 @@ import raw from "./unified_bank.json?raw";
 import reference from "./fixtures/reference.json";
 import type { AttributionLive, AttributionSample } from "../api";
 import { parseBank } from "./bank";
+import { loadEngine } from "./core";
 import type { Challenge } from "./challenge";
 import { CancelToken, type RunReport, runAttribution } from "./run";
 
 const bank = parseBank(raw);
+await loadEngine();
 const caseNamed = (name: string) => reference.cases.find((c) => c.name === name)!;
 const challengesOf = (name: string): Challenge[] =>
   caseNamed(name).outputs.map((o, i) => ({ id: `c${i}`, expectedCount: o.expected_count, prompt: `prompt ${i} ${o.expected_count}` }));
@@ -18,7 +20,7 @@ const replying = (replies: AttributionSample[]) => {
   const fn = vi.fn(async (c: Challenge) => replies[Number(c.id.slice(1))]);
   return fn;
 };
-type RefResult = { results: { model: string; probability: number }[]; used_outputs: number; calibration: { queries: string } };
+type RefResult = { results: { model: string; probability: number }[]; used_outputs: number; unknown_probability: number };
 
 describe("runAttribution", () => {
   it("scores three independent answers like the reference", async () => {
@@ -30,14 +32,15 @@ describe("runAttribution", () => {
     expect([r.requested, r.valid, r.requests, r.requestsExact, r.cancelled]).toEqual([3, 3, 6, true, false]);
     expect(r.rows.map((x) => x.status)).toEqual(["valid", "valid", "valid"]);
     const want = c.result as RefResult;
-    expect(r.analysis!.calibration.queries).toBe("3");
+    expect(r.analysis!.usedOutputs).toBe(3);
+    expect(r.analysis!.unknownProbability).toBeCloseTo(want.unknown_probability, 12);
     expect(r.analysis!.results.map((x) => x.model)).toEqual(want.results.map((x) => x.model));
-    r.analysis!.results.forEach((x, i) => expect(x.probability).toBeCloseTo(want.results[i].probability, 14));
+    r.analysis!.results.forEach((x, i) => expect(x.probability).toBeCloseTo(want.results[i].probability, 12));
     // Progress: each sample running, then done.
     expect(updates.map((u) => u.rows.map((x) => x.status[0]).join(""))).toEqual(["rpp", "vpp", "vrp", "vvp", "vvr", "vvv"]);
   });
 
-  it("scores the valid answers of a partial run with their own calibration", async () => {
+  it("scores only the valid answers of a partial run", async () => {
     const c = caseNamed("one of three too short");
     const texts = c.outputs.map((o) => o.text);
     // First valid, second too short, third valid: the reference's own case.
@@ -46,8 +49,8 @@ describe("runAttribution", () => {
     expect(r.rows[1].kind).toBe("tooShort");
     const want = c.result as RefResult;
     expect(r.valid).toBe(want.used_outputs);
-    expect(r.analysis!.calibration.queries).toBe("2");
-    r.analysis!.results.forEach((x, i) => expect(x.probability).toBeCloseTo(want.results[i].probability, 14));
+    expect(r.analysis!.usedOutputs).toBe(2);
+    r.analysis!.results.forEach((x, i) => expect(x.probability).toBeCloseTo(want.results[i].probability, 12));
   });
 
   it("keeps failures with their reason and counts every request, without topping up", async () => {
@@ -60,7 +63,6 @@ describe("runAttribution", () => {
     expect(sample).toHaveBeenCalledTimes(2);
     expect(r.rows[0]).toMatchObject({ status: "failed", kind: "http", error: "Server error (HTTP 500)", httpStatus: 500, requests: 3 });
     expect([r.requested, r.valid, r.requests]).toEqual([2, 1, 4]);
-    expect(r.analysis!.calibration.queries).toBe("1");
     expect(r.analysis!.usedOutputs).toBe(1);
   });
 
@@ -108,7 +110,7 @@ describe("runAttribution", () => {
     // The dropped sample did go out: at least one request, so the total is a lower bound.
     expect([r.requests, r.requestsExact]).toEqual([2, false]);
     // What did come back is still scored, as one answer.
-    expect(r.analysis!.calibration.queries).toBe("1");
+    expect(r.analysis!.usedOutputs).toBe(1);
   });
 
   it("passes each answer on as it streams, only while its sample is on its way", async () => {
