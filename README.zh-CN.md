@@ -2,7 +2,7 @@
   <img src="docs/images/readme-banner-zh.svg" width="100%" alt="AgentPlus — 编程 Agent 的 API 配置和模型列表管理" />
 </p>
 
-<p align="center">统一管理编程 Agent 的 API 配置和模型列表。</p>
+<p align="center">在一处管理各编程 Agent 的 API 配置和模型列表。</p>
 
 <p align="center">
   <a href="https://github.com/cnklpz/AgentPlus/releases/latest"><img src="https://img.shields.io/github/v/release/cnklpz/AgentPlus?style=flat-square&amp;color=5364DA&amp;label=%E7%89%88%E6%9C%AC" alt="最新版本" /></a>
@@ -35,22 +35,22 @@
 - **导入链接**：中转站（Sub2API、New API 等）的「导入到 CC Switch」按钮可以直接填好添加供应商的表单：在「供应商 → 链接导入」里粘贴链接，或者让 AgentPlus 打开 `ccswitch://` 链接（设置里开启，仅 Windows）。见[导入链接](#导入链接)。
 - **模型列表**：拉取供应商提供的模型，再挑出每个 Agent 要显示的那些。
 - **改动预览**：没看过 diff 就不会写入，被替换的文件先存到 `~/.agentplus/backups/`，之后随时能还原。
-- **本地网关**：在 OpenAI Chat、OpenAI Responses、Anthropic Messages 之间互转，流式输出和工具调用都支持——Claude Code 要接一家只提供 OpenAI 接口的服务，靠的就是它。
+- **本地网关**：在 OpenAI Chat、OpenAI Responses、Anthropic Messages 之间互转，支持流式输出和工具调用。Claude Code 能接只提供 OpenAI 接口的服务，靠的就是它。
 - **用量统计**：汇总 Codex、Claude Code、Gemini CLI、OpenCode、ZCode、Hermes 本机日志里的 token、请求数和缓存命中率；订阅用量按 API 价格折算费用（价格可从 models.dev 获取），经本地网关的请求只计一次。
 - **完成通知**：Agent 完成一轮任务后推送到 Bark、ntfy、Gotify、Server 酱或 Webhook，可附带回复内容或一两句总结。
 - **连接测试**：先测延迟，再发一个真实请求，地址、密钥、模型能不能用，切换之前就知道。
 - **WSL**：WSL 发行版里的 Agent 和 Windows 共用同一份供应商库。
 - **隐私模式**：`Ctrl+Shift+H` 遮住密钥、服务地址和用户名，截图或共享屏幕之前按一下。
 
-Agent 也能从应用里一键重启。另外还顺手做了：命令面板（`Ctrl+K`）、关掉窗口后让网关继续跑的托盘图标、安装前自校验签名的应用内更新，以及中英文界面。
+Agent 也能在应用里直接重启。此外还有：命令面板（`Ctrl+K`）、关掉窗口后让网关继续跑的托盘图标、安装前自校验签名的应用内更新，以及中英文界面。
 
 ## 安装
 
 从 [发布页](https://github.com/cnklpz/AgentPlus/releases/latest) 下载最新版本。
 
-**Windows 10/11（x64）**：`AgentPlus_<版本>_x64-setup.exe`。安装包还没签名，首次运行时 SmartScreen 可能会拦一下，点「更多信息 → 仍要运行」即可。
+**Windows 10/11（x64）**：`AgentPlus_<版本>_x64-setup.exe`。安装包还没签名，首次运行时 SmartScreen 可能会拦截，点「更多信息 → 仍要运行」即可。
 
-**macOS 11+（实验性支持）**：Apple 芯片选 `_aarch64.dmg`，Intel 芯片选 `_x64.dmg`。应用没有公证，需要在「系统设置 → 隐私与安全性」里放行。要是 macOS 一口咬定应用「已损坏」，执行：
+**macOS 11+（实验性支持）**：Apple 芯片选 `_aarch64.dmg`，Intel 芯片选 `_x64.dmg`。应用没有公证，需要在「系统设置 → 隐私与安全性」里放行。如果 macOS 提示应用「已损坏」，执行：
 
 ```bash
 xattr -cr /Applications/AgentPlus.app
@@ -154,7 +154,7 @@ AgentPlus 能识别 19 个 Agent，读取和写入这些配置文件：
 - CodeBuddy：IDE 和 CLI 共用一份配置，改完一秒内热加载。
 - WorkBuddy：国内版和海外版 WorkBuddy AI 各有一份模型列表，分成两个 Agent 显示；WorkBuddy 没有隐藏开关，隐藏模型会把它移出 models.json、暂存在 AgentPlus。
 - Droid：写入前重新读一遍配置，Droid 运行期间做的改动不会被覆盖。
-- OpenClaw：地址或密钥变了，它为各 agent 生成的模型文件会一起更新。
+- OpenClaw：地址或密钥变了，它为各 Agent 生成的模型文件会一起更新。
 - pi：按 pi 支持的格式写入，无效字段不会让整个文件读不出来。
 - DeepSeek Harness：按配置档（`dsh web` 或桌面版）编辑供应商；`cordis.patch.yml` 只重写改动的条目，密钥保存在 `.credentials.yaml`。
 - Antigravity：用 Google 账号登录，没有供应商可编辑；AgentPlus 管理它的 MCP 服务器和技能，并能在 AgentPlus 运行期间把它自己的界面汉化（内置词典加自定义译文，经它的本地调试端口生效；对话和代码内容不动）。
@@ -195,7 +195,7 @@ bun run check          # 前端类型检查和测试
 cd src-tauri && cargo clippy --all-targets && cargo test
 ```
 
-想在浏览器里预览界面（用的是演示数据）可以跑 `bun run dev`。
+运行 `bun run dev` 可以在浏览器里用演示数据预览界面。
 
 ## 许可证
 
