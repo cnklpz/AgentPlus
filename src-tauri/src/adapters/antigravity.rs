@@ -117,8 +117,8 @@ pub fn state(inst: &Install) -> AgentState {
             "AgentPlus",
             l("Chinese UI", "汉化界面"),
             l(
-                "While AgentPlus runs, translates Antigravity's own menus, buttons and settings into Chinese through its local debug port. Conversations, code and files stay as they are. Open windows switch within a few seconds; no restart needed.",
-                "AgentPlus 运行期间，通过 Antigravity 的本地调试端口把它自己的菜单、按钮和设置翻译成中文；对话、代码和文件内容不动。已打开的窗口几秒内生效，不用重启。",
+                "While AgentPlus runs, translates Antigravity's own menus, buttons and settings into Chinese through its local debug port. Conversations, code and files stay as they are. Open windows switch within a few seconds. Antigravity 2.37 and later open that port only when started from AgentPlus, so restart it from here once.",
+                "AgentPlus 运行期间，通过 Antigravity 的本地调试端口把它自己的菜单、按钮和设置翻译成中文；对话、代码和文件内容不动。已打开的窗口几秒内生效。Antigravity 2.37 起只有从 AgentPlus 启动才会开这个端口，需要在这里重启一次。",
             ),
             on,
         ),
@@ -141,14 +141,24 @@ pub fn state(inst: &Install) -> AgentState {
     if on && inst.running {
         agzh::settle(Duration::from_secs(2));
     }
+    // From 2.37 the port is open only when AgentPlus started it (see `agzh::launch_args`).
+    let closed = on && inst.running && !old && agzh::port_opt_in(inst.version.as_deref()) && !agzh::port_open();
     let zh = if !on {
         l("Off", "关").to_string()
     } else if !inst.running {
         l("On · Antigravity isn't running", "开 · Antigravity 未运行").to_string()
+    } else if closed {
+        l("On · waiting for a restart from AgentPlus", "开 · 需在 AgentPlus 里重启 Antigravity").to_string()
     } else {
         tr!("On · {} window(s) translated", "开 · 已翻译 {} 个窗口", agzh::windows())
     };
     st.current = vec![Kv::text(lbl::auth(), l("Google sign-in", "Google 账号登录")), Kv::text(l("Chinese UI", "汉化界面"), zh)];
+    if closed {
+        st.notes.push(l(
+            "This Antigravity was started without its debug port, so it can't be translated. Restart it from AgentPlus to turn the Chinese UI on. Antigravity started another way (Start menu, after an update) stays in English.",
+            "这个 Antigravity 启动时没有开调试端口，无法汉化。在 AgentPlus 里重启它即可生效；从开始菜单等其他方式启动（包括自动更新后重启）的 Antigravity 仍是英文。",
+        ).into());
+    }
     if old && on {
         st.notes.push(l("The Chinese UI works with Antigravity 2 and later; this is Antigravity 1.", "汉化界面需要 Antigravity 2 及以上版本，当前是 Antigravity 1。").into());
     }

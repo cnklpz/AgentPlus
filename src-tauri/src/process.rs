@@ -1029,7 +1029,7 @@ fn desktop_copies(prefix: &str, main: &str) -> Vec<DesktopCopy> {
 }
 
 /// Numeric parts of a version, for ordering ("1.18.32" > "1.14.25"; missing = oldest).
-fn version_key(v: Option<&str>) -> Vec<u64> {
+pub(crate) fn version_key(v: Option<&str>) -> Vec<u64> {
     v.unwrap_or("").split(|c: char| !c.is_ascii_digit()).filter(|s| !s.is_empty()).map(|s| s.parse().unwrap_or(0)).collect()
 }
 

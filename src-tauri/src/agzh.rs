@@ -6,9 +6,11 @@
 //! dictionary (`agzh_dict.json`, plus the user's own entries), and keeps doing so as the UI
 //! re-renders. Conversations, code, editors and terminals are left alone.
 //!
-//! The script gets there through the DevTools port Antigravity always opens (it starts with
-//! `--remote-debugging-port=0` unless given one, and writes the port to `DevToolsActivePort`
-//! in its data folder): while the switch is on, a background thread checks every window
+//! The script gets there through Antigravity's DevTools port, whose number it writes to
+//! `DevToolsActivePort` in its data folder. Releases before 2.37 always open it (they start
+//! with `--remote-debugging-port=0` unless given one); from 2.37 on it is opt-in, so AgentPlus
+//! passes `--remote-debugging-port=0` when it starts them (see [`launch_args`]), and an
+//! Antigravity started another way stays in English. While the switch is on, a background thread checks every window
 //! every couple of seconds and evaluates the script where it is missing (a new window, a
 //! reload) or outdated (the dictionary changed). Switching it off undoes it in open windows.
 //! The file outlives Antigravity, so before attaching, the port has to answer as Antigravity.
@@ -41,6 +43,32 @@ const TIMES: [(&str, &str); 8] = [
 ];
 /// How often open windows are checked.
 const TICK: Duration = Duration::from_millis(1500);
+/// The first release that opens its DevTools port only when started with one.
+const PORT_OPT_IN: [u64; 2] = [2, 37];
+/// What makes such a release open it (on a port of its choosing, written to `DevToolsActivePort`).
+const PORT_ARG: &str = "--remote-debugging-port=0";
+
+/// Whether `version` opens its DevTools port only when asked (an unknown version is taken as
+/// new: the argument is harmless for older releases).
+pub fn port_opt_in(version: Option<&str>) -> bool {
+    version.is_none() || crate::process::version_key(version).as_slice() >= PORT_OPT_IN.as_slice()
+}
+
+/// Arguments for starting Antigravity `version` from AgentPlus: the DevTools port, when the
+/// switch is on and the release doesn't open it by itself.
+pub fn launch_args(root: &Value, version: Option<&str>) -> &'static str {
+    if is_on(root) && port_opt_in(version) {
+        PORT_ARG
+    } else {
+        ""
+    }
+}
+
+/// Whether the running Antigravity has its DevTools port open (it wrote `DevToolsActivePort`).
+/// Releases from 2.37 remove a leftover file when started without one.
+pub fn port_open() -> bool {
+    port().is_some()
+}
 
 /// The bundled dictionary, English → Chinese.
 pub fn builtin() -> &'static BTreeMap<String, String> {
@@ -451,6 +479,18 @@ mod tests {
         let odd = d["patterns"].as_array().unwrap().iter().find(|p| p[2] == "怪 {n} {x}").unwrap();
         let re = regex::Regex::new(&format!("^{}$", odd[0].as_str().unwrap())).unwrap();
         assert!(re.is_match(r"Odd [x] (y) 12.*+? $ ^ | \ / tail"));
+    }
+
+    #[test]
+    fn releases_from_2_37_are_started_with_the_port() {
+        assert!(!port_opt_in(Some("2.36.0")) && !port_opt_in(Some("2.23.1")) && !port_opt_in(Some("1.99.0")));
+        assert!(port_opt_in(Some("2.37.0")) && port_opt_in(Some("2.37.12")) && port_opt_in(Some("2.40.1")) && port_opt_in(Some("3.0.0")));
+        assert!(port_opt_in(None));
+        let mut root = json!({});
+        assert_eq!(launch_args(&root, Some("2.37.0")), "");
+        set_on(&mut root, true);
+        assert_eq!(launch_args(&root, Some("2.37.0")), "--remote-debugging-port=0");
+        assert_eq!(launch_args(&root, Some("2.36.0")), "");
     }
 
     #[test]

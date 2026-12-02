@@ -144,6 +144,8 @@ async fn restart_agent(agent: String, on_progress: tauri::ipc::Channel<process::
         };
         let patches = if agent == adapters::codex::ID && plain != Some(true) { adapters::codex::ui_patches() } else { cdp::Patches::default() };
         let inject = patches.any();
+        // Antigravity from 2.37 opens the DevTools port its Chinese UI needs only when asked.
+        let plain_args = if agent == adapters::antigravity::ID { agzh::launch_args(&store::load(), process::detect(&agent).version.as_deref()) } else { "" };
         let mut steps = vec!["stop", "start"];
         if inject {
             steps.extend(["port", "patch"]);
@@ -160,7 +162,7 @@ async fn restart_agent(agent: String, on_progress: tauri::ipc::Channel<process::
         let (r, injected) = loop {
             let port = cdp::pick_port(&tried);
             tried.push(port);
-            let args = if inject { format!("--remote-debugging-port={port}") } else { String::new() };
+            let args = if inject { format!("--remote-debugging-port={port}") } else { plain_args.to_string() };
             let r = process::restart(&agent, &args, &report).map_err(logged)?;
             if !inject {
                 break (r, None);
