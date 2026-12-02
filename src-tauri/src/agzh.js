@@ -56,12 +56,33 @@
     return tr(s, 0, !!el.closest(TIME));
   };
 
+  // React writes a sentence with a value in it ("No {name} yet") as several text nodes of one
+  // element: such a sentence is looked up whole, its translation goes in the first node and
+  // the others are emptied. False when the element isn't one, or the sentence isn't known.
+  const doSplit = (el) => {
+    const parts = [...el.childNodes];
+    if (parts.length < 2 || parts.some((c) => c.nodeType !== 3)) return false;
+    const orig = parts.map((c) => {
+      const r = texts.get(c);
+      return r && r[1] === c.nodeValue ? r[0] : c.nodeValue;
+    });
+    const out = translate(el, orig.join(""));
+    if (out === null) return false;
+    parts.forEach((c, i) => {
+      const v = i === 0 ? out : "";
+      texts.set(c, [orig[i], v]);
+      if (c.nodeValue !== v) c.nodeValue = v;
+    });
+    return true;
+  };
+
   const doText = (n) => {
     const cur = n.nodeValue;
     const rec = texts.get(n);
     if (rec && rec[1] === cur) return;
     const el = n.parentElement;
     if (!el || el.closest(SKIP)) return;
+    if (doSplit(el)) return;
     const out = translate(el, cur);
     if (out === null || out === cur) {
       texts.delete(n);

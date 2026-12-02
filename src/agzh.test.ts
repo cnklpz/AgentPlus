@@ -16,10 +16,12 @@ const DICT: Dict = {
     "Review": "审查",
     "Ask anything": "随便问",
     "More options": "更多选项",
+    "automations": "自动化",
   },
   patterns: [
     ["(\\d+) files changed", ["n"], "{n} 个文件已更改"],
     ["Open conversation (.+?)", ["x"], "打开对话 {x}"],
+    ["No (.+?) yet", ["x"], "还没有{x}"],
   ],
   times: [
     ["(\\d+)d", ["n"], "{n} 天"],
@@ -59,6 +61,26 @@ describe("agzh.js", () => {
     expect($("#d").textContent).toBe("3 个文件已更改");
     // Free text in a pattern is looked up once more.
     expect($("#e").textContent).toBe("打开对话 审查");
+  });
+
+  it("reads a sentence split over several text nodes whole, and follows its parts", async () => {
+    document.body.innerHTML = `<p id="a"></p><p id="b"></p><p id="c">Settings<b>x</b></p>`;
+    for (const [id, parts] of [["a", ["No ", "automations", " yet"]], ["b", ["Some ", "thing"]]] as const) {
+      for (const t of parts) $(`#${id}`).appendChild(document.createTextNode(t));
+    }
+    run();
+    expect($("#a").textContent).toBe("还没有自动化");
+    expect($("#a").childNodes[0].nodeValue).toBe("还没有自动化");
+    // Not a known sentence: each part on its own (here, none).
+    expect($("#b").textContent).toBe("Some thing");
+    // Elements as well as text: the text node alone.
+    expect($("#c").firstChild!.nodeValue).toBe("设置");
+    // The app changes one part: the sentence is read again from the English parts.
+    $("#a").childNodes[1].nodeValue = "Review";
+    await settle();
+    expect($("#a").textContent).toBe("还没有审查");
+    window.__agpZh!.off();
+    expect($("#a").textContent).toBe("No Review yet");
   });
 
   it("leaves conversations, code, editable text and user-named items alone", () => {
