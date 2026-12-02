@@ -2,6 +2,18 @@
 
 Each version gets one section headed `## <version>`. On release, the text of that section becomes the GitHub release notes and is shown in AgentPlus's in-app update prompt, so it is written in both English and Chinese.
 
+## 0.6.5
+
+- 修复 Antigravity 2.37 起汉化界面失效：它只有带调试端口启动时才能汉化，现在从 AgentPlus 启动或重启它时会自动带上；没带端口时，状态里会提示在 AgentPlus 里重启一次
+- Antigravity 汉化补齐 2.37 新增的约 1200 处文字，覆盖设置、菜单、市场、自动化、内置浏览器、权限和 Agent 步骤
+- 用量统计的自定义时间范围可以同时填日期和时间，精确到分钟
+- OpenCode、Kilo 中用 API 密钥登录的内置供应商可以转为自定义供应商，之后像其他供应商一样编辑；删除该条目即恢复内置供应商
+
+- Fixes the Chinese UI for Antigravity 2.37 and later, which only works when Antigravity is started with its debug port: starting or restarting it from AgentPlus now passes the port, and the status asks for a restart from AgentPlus when it is missing
+- The Antigravity Chinese UI covers about 1,200 more texts added in 2.37: settings, menus, marketplace, automations, built-in browser, permissions and agent steps
+- The Usage page's custom range takes a date and a time for each end, down to the minute
+- In OpenCode and Kilo, a built-in provider signed in with an API key can be converted to a custom provider and then edited like any other; deleting the entry restores the built-in
+
 ## 0.6.4
 
 - 归因测试升级到 ModelTrace v6 指纹库，可测 gpt-6.2-sol、gpt-6.2-astra、gpt-6.1-sol 和 gpt-6.1-terra，候选模型增至 22 个
