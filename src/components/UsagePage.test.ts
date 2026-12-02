@@ -76,26 +76,27 @@ describe("custom range", () => {
     expect(customWindow({ from: "2026-02-30", to: "2026-03-01" }, now)).toBeNull();
     expect(customWindow({ from: "2026-12-01", to: "2026-12-02" }, now)).toBeNull();
   });
-  it("starts and ends at the picked hours", async () => {
+  it("starts and ends at the picked minutes, the last one included", async () => {
     const { customWindow } = await import("./UsagePage");
-    const w = customWindow({ from: "2026-11-01", to: "2026-11-05", fromHour: 8, toHour: 18 }, now)!;
-    expect(w.from).toBe(sec(new Date(2026, 10, 1, 8)));
+    const w = customWindow({ from: "2026-11-01T08:30", to: "2026-11-05T17:59" }, now)!;
+    expect(w.from).toBe(sec(new Date(2026, 10, 1, 8, 30)));
     expect(w.to).toBe(sec(new Date(2026, 10, 5, 18)));
     expect(w.bucket).toBe("day");
-    // 24 is the end of the last day; a few hours of one day go by the hour.
-    expect(customWindow({ from: "2026-11-05", to: "2026-11-05", fromHour: 9, toHour: 24 }, now)!.to).toBe(sec(new Date(2026, 10, 6)));
-    expect(customWindow({ from: "2026-11-05", to: "2026-11-05", fromHour: 9, toHour: 12 }, now)!.bucket).toBe("hour");
-    // Today until a later hour is cut at now.
-    expect(customWindow({ from: "2026-11-11", to: "2026-11-11", fromHour: 10, toHour: 20 }, now)!.to).toBe(sec(now) + 60);
+    // 23:59 runs to midnight; a few hours of one day go by the hour.
+    expect(customWindow({ from: "2026-11-05T09:00", to: "2026-11-05T23:59" }, now)!.to).toBe(sec(new Date(2026, 10, 6)));
+    expect(customWindow({ from: "2026-11-05T09:00", to: "2026-11-05T11:59" }, now)!.bucket).toBe("hour");
+    // A single minute is a range; today until later is cut at now.
+    expect(customWindow({ from: "2026-11-05T09:00", to: "2026-11-05T09:00" }, now)!.to).toBe(sec(new Date(2026, 10, 5, 9, 1)));
+    expect(customWindow({ from: "2026-11-11T10:00", to: "2026-11-11T20:00" }, now)!.to).toBe(sec(now) + 60);
   });
-  it("rejects an empty or out-of-range hour span", async () => {
+  it("rejects a reversed, impossible or future range", async () => {
     const { customWindow } = await import("./UsagePage");
-    expect(customWindow({ from: "2026-11-05", to: "2026-11-05", fromHour: 12, toHour: 12 }, now)).toBeNull();
-    expect(customWindow({ from: "2026-11-05", to: "2026-11-05", fromHour: 14, toHour: 9 }, now)).toBeNull();
-    expect(customWindow({ from: "2026-11-05", to: "2026-11-06", fromHour: 24 }, now)).toBeNull();
-    expect(customWindow({ from: "2026-11-05", to: "2026-11-06", toHour: 0 }, now)).toBeNull();
+    expect(customWindow({ from: "2026-11-05T14:00", to: "2026-11-05T09:00" }, now)).toBeNull();
+    expect(customWindow({ from: "2026-11-05T24:00", to: "2026-11-06T01:00" }, now)).toBeNull();
+    expect(customWindow({ from: "2026-11-05T10:60", to: "2026-11-06T01:00" }, now)).toBeNull();
+    expect(customWindow({ from: "2026-11-05T9:00", to: "2026-11-06T01:00" }, now)).toBeNull();
     // Starts after now.
-    expect(customWindow({ from: "2026-11-11", to: "2026-11-11", fromHour: 16, toHour: 20 }, now)).toBeNull();
+    expect(customWindow({ from: "2026-11-11T16:00", to: "2026-11-11T20:00" }, now)).toBeNull();
   });
   it("normalizes model ids like the backend", async () => {
     const { normalizeModel } = await import("./UsagePage");

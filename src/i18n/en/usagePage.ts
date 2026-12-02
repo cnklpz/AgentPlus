@@ -13,8 +13,6 @@ export default {
   dayRange: "{from} – {to}",
   fromDay: "From",
   toDay: "To",
-  fromHour: "Start hour",
-  toHour: "End hour",
   badRange: "Pick a start before the end",
   apply: "Apply",
   refreshed: "Usage refreshed",
