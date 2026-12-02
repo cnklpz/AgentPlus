@@ -5,12 +5,14 @@ import { useLoad, usePopover } from "../hooks";
 import { agentLabel } from "../services";
 import { errText, type Flash } from "../util";
 import { ErrorBox, Seg, SegMulti } from "./controls";
+import { Dropdown } from "./Dropdown";
 import { Icon } from "./icons";
 import { Modal } from "./Modal";
 
 type Range = "today" | "7d" | "30d" | "90d" | "all" | "custom";
-/** A custom range: first and last day, both included (yyyy-mm-dd). */
-type Days = { from: string; to: string };
+/** A custom range: first and last day (yyyy-mm-dd), from `fromHour` (0–23, default 0) on the
+ *  first day up to `toHour` (1–24, excluded, default 24 = the whole last day). */
+type Days = { from: string; to: string; fromHour?: number; toHour?: number };
 type Metric = "tokens" | "cost";
 type Group = "hour" | "day" | "month";
 
@@ -47,17 +49,28 @@ const day = (s: string): Date | null => {
 /** yyyy-mm-dd of a local date. */
 export const isoDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
-/** [from, to) for whole local days `from`…`to` (to included, cut at now); null when invalid. Up to two days in hours. */
+/** [from, to) for local `from` + `fromHour` … `to` + `toHour` (cut at now); null when invalid
+ *  or empty. Up to two days in hours. */
 export function customWindow(r: Days, now = new Date()): Window | null {
   const a = day(r.from), b = day(r.to);
-  if (!a || !b || a > b) return null;
-  const end = new Date(b);
-  end.setDate(end.getDate() + 1);
+  const fh = r.fromHour ?? 0, th = r.toHour ?? 24;
+  if (!a || !b || !Number.isInteger(fh) || !Number.isInteger(th) || fh < 0 || fh > 23 || th < 1 || th > 24) return null;
+  // setHours rolls 24 over to the next day's midnight, and keeps DST days right.
+  a.setHours(fh);
+  b.setHours(th);
+  if (a >= b) return null;
   const from = Math.floor(a.getTime() / 1000);
-  const to = Math.min(Math.floor(end.getTime() / 1000), Math.floor(now.getTime() / 1000) + 60);
+  const to = Math.min(Math.floor(b.getTime() / 1000), Math.floor(now.getTime() / 1000) + 60);
   if (to <= from) return null;
-  return { from, to, bucket: (end.getTime() - a.getTime()) / 86_400_000 <= 2 ? "hour" : "day" };
+  return { from, to, bucket: (b.getTime() - a.getTime()) / 86_400_000 <= 2 ? "hour" : "day" };
 }
+
+/** Whether a custom range starts or ends inside a day (shown with its hours). */
+const partDays = (r: Days) => (r.fromHour ?? 0) !== 0 || (r.toHour ?? 24) !== 24;
+
+const hh = (h: number) => `${String(h).padStart(2, "0")}:00`;
+const FROM_HOURS = Array.from({ length: 24 }, (_, h) => ({ value: String(h), label: hh(h) }));
+const TO_HOURS = Array.from({ length: 24 }, (_, i) => ({ value: String(i + 1), label: hh(i + 1) }));
 
 /** [from, to) in Unix seconds and the backend's bucket for a range, as of now. */
 export function rangeWindow(r: Exclude<Range, "custom">, now = new Date()): Window {
@@ -325,9 +338,17 @@ export function UsagePage({ flash, visible }: { flash: Flash; visible: string[] 
   );
 }
 
-function fmtDay(s: string): string {
+function fmtDay(s: string, hour?: number): string {
   const d = day(s);
-  return d ? d.toLocaleDateString(locale(), { month: "short", day: "numeric" }) : s;
+  if (!d) return s;
+  const date = d.toLocaleDateString(locale(), { month: "short", day: "numeric" });
+  return hour === undefined ? date : `${date} ${hh(hour)}`;
+}
+
+/** The custom button's label: days, plus hours when the range cuts into a day. */
+function fmtDays(r: Days): string {
+  if (!partDays(r)) return t("usagePage.dayRange", { from: fmtDay(r.from), to: fmtDay(r.to) });
+  return t("usagePage.dayRange", { from: fmtDay(r.from, r.fromHour ?? 0), to: fmtDay(r.to, r.toHour ?? 24) });
 }
 
 /** The presets and "Custom" as one segmented control (the glider slides onto Custom too), and the
@@ -355,20 +376,26 @@ function RangeControl({ range, days, onRange, onDays }: { range: Range; days: Da
         <button type="button" role="radio" aria-checked={active} className={active ? "on" : ""} aria-haspopup="dialog" aria-expanded={open}
           onClick={() => { setDraft(days); setOpen((o) => !o); }}>
           <Icon.calendar size={13} />
-          {active ? t("usagePage.dayRange", { from: fmtDay(days.from), to: fmtDay(days.to) }) : t("usagePage.custom")}
+          {active ? fmtDays(days) : t("usagePage.custom")}
         </button>
       </div>
       {open && (
         <div className="dd-menu usage-range-pop" role="dialog" aria-label={t("usagePage.customRange")}
           onKeyDown={(e) => { if (e.key === "Enter" && !(e.target instanceof HTMLButtonElement)) { e.preventDefault(); apply(); } }}>
-          <label className="field">
+          <div className="field">
             <span>{t("usagePage.fromDay")}</span>
-            <input type="date" className="input" value={draft.from} max={draft.to || today} autoFocus onChange={(e) => setDraft({ ...draft, from: e.target.value })} />
-          </label>
-          <label className="field">
+            <div className="usage-range-row">
+              <input type="date" className="input" aria-label={t("usagePage.fromDay")} value={draft.from} max={draft.to || today} autoFocus onChange={(e) => setDraft({ ...draft, from: e.target.value })} />
+              <Dropdown value={String(draft.fromHour ?? 0)} options={FROM_HOURS} label={t("usagePage.fromHour")} onChange={(v) => setDraft({ ...draft, fromHour: +v })} />
+            </div>
+          </div>
+          <div className="field">
             <span>{t("usagePage.toDay")}</span>
-            <input type="date" className="input" value={draft.to} min={draft.from} max={today} onChange={(e) => setDraft({ ...draft, to: e.target.value })} />
-          </label>
+            <div className="usage-range-row">
+              <input type="date" className="input" aria-label={t("usagePage.toDay")} value={draft.to} min={draft.from} max={today} onChange={(e) => setDraft({ ...draft, to: e.target.value })} />
+              <Dropdown value={String(draft.toHour ?? 24)} options={TO_HOURS} label={t("usagePage.toHour")} onChange={(v) => setDraft({ ...draft, toHour: +v })} />
+            </div>
+          </div>
           {!ok && <span className="field-err">{t("usagePage.badRange")}</span>}
           <div className="usage-range-foot">
             <button type="button" className="btn small" onClick={() => setOpen(false)}>{t("common.cancel")}</button>

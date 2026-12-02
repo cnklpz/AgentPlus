@@ -857,8 +857,11 @@ button.search:hover { border-color: var(--line-hover); background: var(--surface
 .usage-range { position: relative; }
 /* Same height and corner as the segmented control beside it. */
 .page-head .btn.usage-refresh { height: 36px; border-radius: 10px; }
-.dd-menu.usage-range-pop { left: auto; right: 0; width: 248px; max-width: calc(100vw - 32px); max-height: none; overflow: visible; padding: 12px; display: flex; flex-direction: column; gap: 10px; transform-origin: top right; }
+.dd-menu.usage-range-pop { left: auto; right: 0; width: 300px; max-width: calc(100vw - 32px); max-height: none; overflow: visible; padding: 12px; display: flex; flex-direction: column; gap: 10px; transform-origin: top right; }
 .usage-range-pop .input { width: 100%; }
+.usage-range-row { display: flex; gap: 6px; }
+.usage-range-row .input { flex: 1; min-width: 0; }
+.usage-range-row .dd { width: 92px; flex-shrink: 0; }
 .usage-range-foot { display: flex; justify-content: flex-end; gap: 6px; }
 /* Bars grow from the baseline one after another; reduced motion keeps only the fade (--bar = 1). */
 /* Each segment is a unit rect placed by --y / --h (px): changes glide; on mount it grows from the
