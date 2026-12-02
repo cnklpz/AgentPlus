@@ -327,8 +327,18 @@ impl Fmt {
     }
 
     /// Read-only cards for the auth.json logins without a config entry (see `auth_cards`).
-    pub fn auth_only(&self, known: &[Provider], login: &str, about: &str, off: &[String]) -> Vec<Provider> {
-        auth_cards(self.load_auth().as_ref().map(|a| &a.0), known, login, about, off)
+    /// With `convertible`, the ones holding an API key can be turned into a config entry of
+    /// their own (an `UpsertProvider` with their id, see `apply`); the key stays in auth.json.
+    /// Sign-ins (OAuth) can't.
+    pub fn auth_only(&self, known: &[Provider], login: &str, about: &str, off: &[String], convertible: bool) -> Vec<Provider> {
+        let auth = self.load_auth().map(|a| a.0);
+        let mut cards = auth_cards(auth.as_ref(), known, login, about, off);
+        if convertible {
+            for c in cards.iter_mut() {
+                c.convertible = Self::auth_key(auth.as_ref(), &c.id).is_some();
+            }
+        }
+        cards
     }
 
     /// Loads the config for `state()`: comments make the agent read-only (with a note), an
@@ -509,13 +519,31 @@ impl Fmt {
                                 )));
                             }
                         }
+                        // A built-in provider with only its API key in auth.json (no entry yet):
+                        // converting it gives it a config entry. Its name and SDK (`npm`) come from
+                        // OpenCode until set here, so they are written only when they change.
+                        let parked = store::get_obj(root, &self.agent, "disabledProviders").contains_key(id);
+                        let adopt = !in_cfg && !parked && Self::auth_key(auth.as_ref().map(|a| &a.0), id).is_some();
+                        if adopt {
+                            let mut entry = json!({});
+                            if p.name.trim() != id {
+                                entry["name"] = json!(p.name.trim());
+                            }
+                            if p.api != "chat" {
+                                entry["npm"] = json!(npm_for(&p.api));
+                            }
+                            self.providers_obj(cfg)?.insert(id.clone(), entry);
+                            diff.push(&ef, tr!("+ provider.{id} (built-in provider; its API key stays in auth.json)", "+ provider.{id}（内置供应商；API Key 仍在 auth.json）"), true);
+                            dirty.cfg = true;
+                        }
+                        let in_cfg = in_cfg || adopt;
                         let def = if in_cfg {
                             cfg.pointer_mut(&jptr(&["provider", id])).unwrap()
                         } else {
                             store::section(root, &self.agent, "disabledProviders").get_mut(id).ok_or_else(|| msg::no_provider(id))?
                         };
                         let mut changed = vec![];
-                        if def.get("name").and_then(|x| x.as_str()) != Some(p.name.trim()) {
+                        if def.get("name").and_then(|x| x.as_str()) != Some(p.name.trim()) && !(adopt && p.name.trim() == id) {
                             def["name"] = json!(p.name.trim());
                             changed.push(format!("name = \"{}\"", p.name.trim()));
                         }
@@ -844,5 +872,50 @@ mod tests {
         let got: Vec<(&str, &str, bool)> = cards.iter().map(|p| (p.id.as_str(), p.host.as_str(), p.enabled)).collect();
         assert_eq!(got, [("anthropic", "账号登录（opencode auth）", true), ("openai", "内置供应商 · API Key", false)]);
         assert!(cards.iter().all(|p| p.builtin && !p.editable));
+    }
+
+    /// Only the built-ins holding an API key can be converted; a sign-in can't.
+    #[test]
+    fn auth_only_marks_key_cards_convertible() {
+        let h = TestHome::new("ocfmt-auth-edit");
+        std::fs::write(h.0.join("auth.json"), r#"{"opencode-go":{"type":"api","key":"sk-go"},"anthropic":{"type":"oauth"}}"#).unwrap();
+        let f = write_cfg(&h, json!({}));
+        let cards = |on: bool| f.auth_only(&[], "opencode auth", "about", &[], on);
+        let got: Vec<(String, bool)> = cards(true).into_iter().map(|p| (p.id, p.convertible)).collect();
+        assert_eq!(got, [("opencode-go".to_string(), true), ("anthropic".to_string(), false)]);
+        assert!(cards(true).iter().all(|p| p.builtin && !p.editable));
+        assert!(cards(false).iter().all(|p| !p.convertible));
+    }
+
+    /// Converting a built-in with only its key in auth.json gives it a config entry with just
+    /// what differs from the built-in; the key stays in auth.json.
+    #[test]
+    fn converting_a_built_in_adds_its_entry() {
+        let h = TestHome::new("ocfmt-adopt");
+        std::fs::write(h.0.join("auth.json"), r#"{"opencode-go":{"type":"api","key":"sk-go"},"anthropic":{"type":"oauth"}}"#).unwrap();
+        let f = write_cfg(&h, json!({}));
+        let edit = |id: &str, name: &str, api: &str, key: Option<&str>| Op::UpsertProvider { provider: ProviderInput { id: Some(id.into()), name: name.into(), base_url: "https://relay.example.com/v1".into(), api: api.into(), api_key: key.map(String::from), models: vec![], key_from_library: None, key_from_sync: None, official_auth: None } };
+        let run = |op: Op| {
+            let (mut cfg, _, _) = f.load(true).unwrap();
+            let mut auth = f.load_auth();
+            let mut diff = Diff::default();
+            let r = f.apply(&op, &mut cfg, &mut json!({}), &mut auth, &mut diff, &mut Dirty::default()).map(|_| ());
+            (r, cfg, auth.map(|a| a.0), diff)
+        };
+
+        let (r, cfg, auth, diff) = run(edit("opencode-go", "opencode-go", "chat", None));
+        r.unwrap();
+        assert_eq!(cfg["provider"]["opencode-go"], json!({ "options": { "baseURL": "https://relay.example.com/v1" } }));
+        assert_eq!(auth.unwrap()["opencode-go"]["key"], "sk-go");
+        let lines: Vec<&str> = diff.groups.iter().flat_map(|g| g.lines.iter().map(|l| l.text.as_str())).collect();
+        assert_eq!(lines[0], "+ provider.opencode-go（内置供应商；API Key 仍在 auth.json）");
+
+        let (r, cfg, _, _) = run(edit("opencode-go", "Go relay", "anthropic", None));
+        r.unwrap();
+        assert_eq!(cfg["provider"]["opencode-go"]["name"], "Go relay");
+        assert_eq!(cfg["provider"]["opencode-go"]["npm"], "@ai-sdk/anthropic");
+
+        assert!(run(edit("anthropic", "anthropic", "chat", None)).0.is_err(), "a sign-in keeps its address");
+        assert!(run(edit("nobody", "nobody", "chat", None)).0.is_err(), "no key, no entry: nothing to adopt");
     }
 }

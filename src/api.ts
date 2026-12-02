@@ -103,6 +103,8 @@ export interface Provider {
   baseUrl: string | null;
   /** A built-in provider's official endpoint, only for the latency test. */
   probeUrl?: string | null;
+  /** A built-in provider that "Convert to custom provider" can give a config entry of its own. */
+  convertible?: boolean;
   host: string;
   apis: string[];
   builtin: boolean;

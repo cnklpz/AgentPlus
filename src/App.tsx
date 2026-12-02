@@ -512,6 +512,13 @@ export default function App() {
     setDraftFor(st.id, (d) => deleteProvider(d, p.id));
   };
   /** Undoes a pending add (the card goes away) or a pending delete. */
+  /** A built-in provider with only an API key: queue a config entry of its own at its
+   *  official address (the key stays where it is), after which it is edited like any other. */
+  const convertProvider = (p: ViewProvider) => {
+    if (!p.probeUrl) return;
+    setDraft(upsertProvider(draft, { id: p.id, name: p.name, baseUrl: p.probeUrl, api: "chat", apiKey: null, models: [] }));
+  };
+
   const undoProvider = (p: ViewProvider) => {
     if (p.isNew) {
       if (p.draftKey) setDraft(withOp(draft, p.draftKey, null));
@@ -1451,6 +1458,8 @@ export default function App() {
               ? { label: t(isCur ? "common.inUse" : "app.setCurrent"), icon: <Icon.check size={13} />, disabled: isCur || st.readonly, action: () => providerAction(p) }
               : { label: t(on ? "app.disable" : "app.enable"), icon: <Icon.check size={13} />, disabled: st.readonly, action: () => providerAction(p) }]
             : []),
+          ...(p.convertible && !p.isEdited ? [{ label: t("app.convertMenu"), icon: <Icon.edit size={12} />, disabled: st.readonly || !p.probeUrl, note: p.probeUrl ? undefined : t("app.convertNoUrl"), action: () => convertProvider(p) }] : []),
+          ...(p.convertible && p.isEdited ? [{ label: t("app.undoConvert"), icon: <Icon.back size={12} />, action: () => setDraft(withOp(draft, keys.upsertProvider(p.id), null)) }] : []),
           ...(p.models.length ? [{ label: t("common.viewModels"), action: () => showModels(st.id, p.id) }] : []),
           ...(p.editable && !p.isNew && !p.isDeleted ? ["sep" as const, { label: t("app.deleteProviderMenu"), icon: <Icon.trash size={12} />, danger: true, disabled: st.readonly || isCur, note: isCur && !st.readonly ? t("common.deleteInUse") : undefined, action: () => { askDeleteProvider(p); } }] : []),
           ...(p.isNew || p.isDeleted ? ["sep" as const, { label: t(p.isNew ? "common.undoAdd" : "common.undoDelete"), icon: <Icon.back size={12} />, action: () => undoProvider(p) }] : []),

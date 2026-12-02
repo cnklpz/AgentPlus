@@ -63,9 +63,9 @@ pub(super) fn model_choices(providers: &[Provider]) -> Vec<String> {
 
 /// Read-only cards for the providers logged in with `opencode auth` that have no config
 /// entry (built into OpenCode, models from models.dev).
-pub(super) fn auth_only(f: &Fmt, known: &[Provider], off: &[String]) -> Vec<Provider> {
+pub(super) fn auth_only(f: &Fmt, known: &[Provider], off: &[String], convertible: bool) -> Vec<Provider> {
     let about = l("A provider built into OpenCode. Its model list comes from models.dev; pick models with /models in OpenCode.", "OpenCode 内置的供应商，模型列表来自 models.dev，在 OpenCode 里用 /models 选择");
-    f.auth_only(known, "opencode auth", about, off)
+    f.auth_only(known, "opencode auth", about, off, convertible)
 }
 
 pub fn state(inst: &Install) -> AgentState {
@@ -74,7 +74,7 @@ pub fn state(inst: &Install) -> AgentState {
     let root = store::load();
     let Some(cfg) = f.load_for_state(&mut st, true) else { return st };
     st.providers = f.providers(&cfg, &root);
-    let extra = auth_only(&f, &st.providers, &f.disabled(&cfg));
+    let extra = auth_only(&f, &st.providers, &f.disabled(&cfg), true);
     st.providers.extend(extra);
 
     let ids: Vec<String> = st.providers.iter().map(|p| p.id.clone()).collect();

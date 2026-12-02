@@ -149,7 +149,8 @@ pub fn state(agent: &str) -> Result<AgentState> {
     }
     let mut all = own;
     all.append(&mut inherited);
-    let extra = opencode::auth_only(&f, &all, &off);
+    // Project configs don't take in built-ins: their key lives in the global auth.json.
+    let extra = opencode::auth_only(&f, &all, &off, false);
     all.extend(extra);
     st.providers = all;
 

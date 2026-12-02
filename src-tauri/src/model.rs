@@ -145,6 +145,9 @@ pub struct Provider {
     pub official_auth: bool,
     /// A built-in provider's official endpoint, only for the latency test. Filled in adapters::state.
     pub probe_url: Option<String>,
+    /// A built-in provider that can be turned into a config entry of its own (OpenCode: an
+    /// API key in auth.json with no `provider.<id>`), after which it is edited like any other.
+    pub convertible: bool,
 }
 
 impl AgentState {

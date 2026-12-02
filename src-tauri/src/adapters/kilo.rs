@@ -112,7 +112,7 @@ pub fn state(inst: &Install) -> AgentState {
 
     // Logged in with `kilo auth` (Kilo account or a built-in provider) but not configured here.
     let about = l("A provider built into Kilo Code. Its model list comes from models.dev / the Kilo gateway; pick models with /models in Kilo.", "Kilo Code 内置的供应商，模型列表来自 models.dev / Kilo 网关，在 Kilo 里用 /models 选择");
-    let extra = f.auth_only(&st.providers, "kilo auth", about, &f.disabled(&cfg));
+    let extra = f.auth_only(&st.providers, "kilo auth", about, &f.disabled(&cfg), true);
     st.providers.extend(extra);
 
     st.settings = ocsettings::rows_only(&cfg, &SETTINGS);
