@@ -11,6 +11,8 @@
     "tauri": "tauri",
     "test": "vitest run",
     "check": "tsc --noEmit && vitest run",
+    "prices": "node scripts/update-prices.mjs",
+    "preversion": "node scripts/update-prices.mjs --commit",
     "version": "node scripts/sync-version.mjs && git add src-tauri/tauri.conf.json src-tauri/Cargo.toml src-tauri/Cargo.lock"
   },
   "dependencies": {

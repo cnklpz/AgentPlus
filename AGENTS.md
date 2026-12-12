@@ -50,7 +50,9 @@ Both `type` and `scope` are required lower-case ASCII kebab-case.
 - No `Co-Authored-By` or any other AI attribution.
 - Releases: `npm version x.y.z` (still npm: `bun pm version` can't find `git` from the
   `version` hook) commits as `chore(release): x.y.z` (set in `.npmrc`); the
-  changelog commit before it is `docs(changelog): add x.y.z notes`.
+  changelog commit before it is `docs(changelog): add x.y.z notes`. Its `preversion`
+  hook first refreshes the built-in prices from models.dev and commits any change as
+  `chore(usage): refresh built-in prices` (`SKIP_PRICES=1` skips it when offline).
 - Never rewrite history that has been pushed.
 
 ## Internationalization (i18n)

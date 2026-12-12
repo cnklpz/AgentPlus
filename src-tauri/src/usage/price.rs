@@ -21,6 +21,8 @@ const fn p(input: f64, output: f64, cache_read: f64, cache_write: f64) -> Price 
 }
 
 /// List prices (standard tier, short context). Cache writes are the 5-minute rate.
+/// `scripts/update-prices.mjs` refreshes this list from models.dev before each release
+/// (`npm version` runs it), so keep one `("model", p(…)),` per line under its vendor's comment.
 const BUILTIN: &[(&str, Price)] = &[
     // Anthropic
     ("claude-fable-5-2", p(8.0, 40.0, 0.2, 10.0)),
@@ -71,6 +73,26 @@ const BUILTIN: &[(&str, Price)] = &[
     ("gemini-2.5-flash-lite", p(0.1, 0.4, 0.025, 0.0)),
     ("gemini-2.5-flash", p(0.3, 2.5, 0.075, 0.0)),
 ];
+
+/// The list prices tests run against: the built-in list changes with every release.
+#[cfg(test)]
+const TEST_PRICES: &[(&str, Price)] = &[
+    ("claude-opus-5-5", p(4.0, 20.0, 0.2, 5.0)),
+    ("claude-opus-5", p(5.0, 25.0, 0.5, 6.25)),
+    ("claude-opus-4", p(15.0, 75.0, 1.5, 18.75)),
+    ("gpt-6.2-astra", p(8.0, 40.0, 0.4, 10.0)),
+    ("gpt-6.2-sol", p(2.0, 10.0, 0.1, 2.5)),
+    ("gpt-6-astra", p(10.0, 50.0, 1.0, 12.5)),
+    ("gpt-6-sol", p(2.0, 10.0, 0.2, 2.5)),
+    ("gpt-5.1", p(1.25, 10.0, 0.125, 0.0)),
+    ("gpt-5-mini", p(0.25, 2.0, 0.025, 0.0)),
+    ("gpt-5", p(1.25, 10.0, 0.125, 0.0)),
+];
+
+#[cfg(not(test))]
+const BASE: &[(&str, Price)] = BUILTIN;
+#[cfg(test)]
+const BASE: &[(&str, Price)] = TEST_PRICES;
 
 /// Lower case, no vendor prefix (`anthropic/…`), no context tag (`[1m]`), no date
 /// (`-20250929`, `@20250929`).
@@ -224,7 +246,7 @@ impl CostBreakdown {
 
 impl Table {
     pub fn builtin() -> Table {
-        Table { prices: BUILTIN.iter().map(|(k, v)| (k.to_string(), *v)).collect() }
+        Table { prices: BASE.iter().map(|(k, v)| (k.to_string(), *v)).collect() }
     }
 
     #[cfg(test)]
@@ -295,7 +317,7 @@ pub fn list(root: &Value) -> Prices {
 
 fn entries(remote: &BTreeMap<String, Price>, root: &Value) -> Vec<Entry> {
     let entry = |k: &str, v: Price, origin| Entry { model: k.to_string(), price: v, origin, has_default: false };
-    let mut out: BTreeMap<String, Entry> = BUILTIN.iter().map(|(k, v)| (k.to_string(), entry(k, *v, Origin::Builtin))).collect();
+    let mut out: BTreeMap<String, Entry> = BASE.iter().map(|(k, v)| (k.to_string(), entry(k, *v, Origin::Builtin))).collect();
     for (k, v) in remote {
         out.insert(k.clone(), entry(k, *v, Origin::ModelsDev));
     }
@@ -348,6 +370,17 @@ mod tests {
         assert_eq!(normalize("glm-4-32b-0414"), "glm-4-32b-0414");
         assert_eq!(normalize("gpt-4o-mini-2024-07-18"), "gpt-4o-mini");
         assert_eq!(normalize("gpt-4o-2024-08-06"), "gpt-4o");
+    }
+
+    #[test]
+    fn builtin_list_is_well_formed() {
+        let mut seen = std::collections::HashSet::new();
+        for (m, pr) in BUILTIN {
+            assert_eq!(normalize(m), *m, "{m} is not normalized");
+            assert!(seen.insert(*m), "{m} is listed twice");
+            assert!([pr.input, pr.output, pr.cache_read, pr.cache_write].iter().all(|x| x.is_finite() && *x >= 0.0), "{m}");
+            assert!(pr.input > 0.0 && pr.output > 0.0, "{m} has no price");
+        }
     }
 
     #[test]
