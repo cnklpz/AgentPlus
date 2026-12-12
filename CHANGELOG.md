@@ -2,6 +2,20 @@
 
 Each version gets one section headed `## <version>`. On release, the text of that section becomes the GitHub release notes and is shown in AgentPlus's in-app update prompt, so it is written in both English and Chinese.
 
+## 0.6.6
+
+- 用量统计改版：指标卡对比上一周期的同一时段，横幅按近 7 天预估本月花费；新增费用构成与提示缓存净节省、Top 会话（显示各 Agent 日志里的会话标题）和「星期 × 时段」活跃热力图
+- 用量图表可按来源、Agent、模型或 Token 类型分组；明细表可排序、筛选模型并显示每行的变化；快捷范围新增昨天、14 天、本月和上月
+- 用量统计支持 Antigravity：读取桌面版和 CLI 的对话记录，按模型折算费用
+- 进入用量页时自动在后台从 models.dev 获取价格（超过 1 小时才重新获取），失败时保持原价格
+- 内置价格表随版本从 models.dev 更新，新增 Gemini 4 系列、GPT-5.4–5.6 等模型
+
+- The Usage page is reworked: tiles compare with the same stretch of the previous period, a banner projects this month's spend from the last 7 days, and new cards show cost composition with net prompt cache savings, top sessions (titled from each agent's logs) and a weekday × hour activity heatmap
+- The usage chart groups by source, agent, model or token type; the breakdown table sorts, filters models and shows each row's change; quick ranges add yesterday, 14 days, this month and last month
+- Usage now counts Antigravity, from the desktop app's and the CLI's conversations, priced per model
+- Opening the Usage page fetches models.dev prices in the background (again once they are over an hour old) and keeps the current prices if that fails
+- Built-in prices are refreshed from models.dev with each release, adding the Gemini 4 family, GPT-5.4–5.6 and more
+
 ## 0.6.5
 
 - 修复 Antigravity 2.37 起汉化界面失效：它只有带调试端口启动时才能汉化，现在从 AgentPlus 启动或重启它时会自动带上；没带端口时，状态里会提示在 AgentPlus 里重启一次
