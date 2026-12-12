@@ -3,7 +3,7 @@
 //! or grown files are parsed again.
 
 use super::{Rec, SourceInfo};
-use crate::adapters::{claude, codex, gemini, hermes, zcode};
+use crate::adapters::{antigravity, claude, codex, gemini, hermes, zcode};
 use crate::util::home;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -22,6 +22,7 @@ enum Kind {
     OpenCode,
     ZCode,
     Hermes,
+    Antigravity,
 }
 
 impl Kind {
@@ -33,6 +34,7 @@ impl Kind {
             Kind::OpenCode => crate::adapters::opencode::ID,
             Kind::ZCode => zcode::ID,
             Kind::Hermes => hermes::ID,
+            Kind::Antigravity => antigravity::ID,
         }
     }
 }
@@ -115,6 +117,8 @@ enum Pick {
     Jsonl,
     /// `chats/*.json` (Gemini CLI).
     Chat,
+    /// `conversations/*.db` and their `-wal` (Antigravity: a database per conversation).
+    ConvDb,
 }
 
 impl Pick {
@@ -122,6 +126,10 @@ impl Pick {
         match self {
             Pick::Jsonl => ext_is(p, "jsonl"),
             Pick::Chat => ext_is(p, "json") && p.parent().and_then(Path::file_name).is_some_and(|n| n == "chats"),
+            Pick::ConvDb => {
+                let name = p.file_name().map(|n| n.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+                (name.ends_with(".db") || name.ends_with(".db-wal")) && p.parent().and_then(Path::file_name).is_some_and(|n| n == "conversations")
+            }
         }
     }
 
@@ -130,6 +138,7 @@ impl Pick {
         match self {
             Pick::Jsonl => "-name '*.jsonl'",
             Pick::Chat => "-path '*/chats/*.json'",
+            Pick::ConvDb => "-path '*/conversations/*.db*'",
         }
     }
 }
@@ -168,11 +177,29 @@ fn roots(kind: Kind) -> Roots {
             db(d.parent().unwrap_or(&d).join("cli").join("db").join("db.sqlite"))
         }
         Kind::Hermes => db(hermes::dir().join("state.db")),
+        Kind::Antigravity => dirs(antigravity::conversation_dirs(), Pick::ConvDb),
     }
 }
 
 fn wal_of(p: &Path) -> PathBuf {
     PathBuf::from(format!("{}-wal", p.display()))
+}
+
+/// Folds each listed `-wal` into its database's entry (size added, newer mtime), since the
+/// database changes when its WAL does; a WAL without its database is dropped.
+fn merge_wals(files: &mut Vec<(PathBuf, Stat)>) {
+    let wal_main = |p: &Path| p.to_str().and_then(|s| s.strip_suffix("-wal")).map(PathBuf::from);
+    let wals: HashMap<PathBuf, Stat> = files.iter().filter_map(|(p, st)| Some((wal_main(p)?, *st))).collect();
+    if wals.is_empty() {
+        return;
+    }
+    files.retain(|(p, _)| wal_main(p).is_none());
+    for (p, (len, t)) in files.iter_mut() {
+        if let Some((wl, wt)) = wals.get(p) {
+            *len += wl;
+            *t = (*t).max(*wt);
+        }
+    }
 }
 
 /// Size and mtime (µs) of a file.
@@ -244,6 +271,7 @@ fn discover(kinds: &[Kind]) -> Vec<Found> {
     all.into_iter()
         .map(|(kind, r)| {
             let mut files: Vec<(PathBuf, Stat)> = r.dirs.iter().flat_map(|(d, p)| take(d, Some(*p))).collect();
+            merge_wals(&mut files);
             for db in &r.dbs {
                 let main = take(db, None);
                 let wal = take(&wal_of(db), None);
@@ -408,6 +436,7 @@ fn parse(kind: Kind, p: &Path) -> anyhow::Result<ParseOut> {
         Kind::OpenCode => opencode_db(p),
         Kind::ZCode => zcode_db(p),
         Kind::Hermes => hermes_db(p),
+        Kind::Antigravity => antigravity_db(p),
     }
 }
 
@@ -990,6 +1019,180 @@ fn hermes_db(p: &Path) -> anyhow::Result<ParseOut> {
     Ok((recs, titles))
 }
 
+// ---------------------------------------------------------------- Antigravity
+
+/// A protobuf field: wire types 0 (varint) and 2 (length-delimited). Fixed-width values
+/// are skipped.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Pb<'a> {
+    Int(u64),
+    Bytes(&'a [u8]),
+}
+
+fn pb_varint(b: &[u8], i: &mut usize) -> Option<u64> {
+    let mut v = 0u64;
+    for shift in (0..64).step_by(7) {
+        let x = *b.get(*i)?;
+        *i += 1;
+        v |= u64::from(x & 0x7f) << shift;
+        if x < 0x80 {
+            return Some(v);
+        }
+    }
+    None
+}
+
+/// The fields of a protobuf message in order, or None when `b` isn't one.
+fn pb_fields(b: &[u8]) -> Option<Vec<(u64, Pb<'_>)>> {
+    let mut i = 0;
+    let mut out = vec![];
+    while i < b.len() {
+        let key = pb_varint(b, &mut i)?;
+        match key & 7 {
+            0 => out.push((key >> 3, Pb::Int(pb_varint(b, &mut i)?))),
+            1 => i = i.checked_add(8)?,
+            5 => i = i.checked_add(4)?,
+            2 => {
+                let n = usize::try_from(pb_varint(b, &mut i)?).ok()?;
+                let end = i.checked_add(n)?;
+                out.push((key >> 3, Pb::Bytes(b.get(i..end)?)));
+                i = end;
+            }
+            _ => return None,
+        }
+    }
+    (i == b.len()).then_some(out)
+}
+
+fn pb_int(f: &[(u64, Pb)], n: u64) -> Option<u64> {
+    f.iter().find_map(|(k, v)| match v {
+        Pb::Int(x) if *k == n => Some(*x),
+        _ => None,
+    })
+}
+
+fn pb_bytes<'a>(f: &[(u64, Pb<'a>)], n: u64) -> Option<&'a [u8]> {
+    f.iter().find_map(|(k, v)| match v {
+        Pb::Bytes(x) if *k == n => Some(*x),
+        _ => None,
+    })
+}
+
+/// One model call from a step's `metadata`, with its model as Antigravity's enum number.
+/// Field 1 is when the step was created (a Timestamp), field 9 the call's usage: 1 model,
+/// 2 input without the cache, 3 output (thinking included), 4 cache writes, 5 cache reads,
+/// 7 the response id. Antigravity signs in with a Google account only, so every call is
+/// the vendor's own service.
+fn antigravity_step(session: &str, idx: i64, meta: &[u8]) -> Option<(u64, Rec)> {
+    let f = pb_fields(meta)?;
+    let usage = pb_fields(pb_bytes(&f, 9)?)?;
+    let t = pb_int(&pb_fields(pb_bytes(&f, 1)?)?, 1)?;
+    let n = |k| pb_int(&usage, k).unwrap_or(0);
+    let id = pb_bytes(&usage, 7).and_then(|b| std::str::from_utf8(b).ok()).filter(|s| !s.is_empty()).map_or_else(|| format!("step-{idx}"), str::to_string);
+    let rec = Rec {
+        t: i64::try_from(t).ok()?,
+        model: String::new(),
+        session: session.to_string(),
+        alt_session: String::new(),
+        input: n(2),
+        output: n(3),
+        cache_read: n(5),
+        cache_write: n(4),
+        official: true,
+        key: key_of(&["antigravity", session, &id]),
+        calls: 1,
+    };
+    (rec.tokens() > 0 && rec.t > 0).then_some((n(1), rec))
+}
+
+/// The model of one generation in `gen_metadata`: field 1 holds the generation, with the
+/// model's enum number in 3 and its id in 19.
+fn antigravity_gen_model(data: &[u8]) -> Option<(u64, String)> {
+    let g = pb_fields(pb_bytes(&pb_fields(data)?, 1)?)?;
+    let name = std::str::from_utf8(pb_bytes(&g, 19)?).ok()?.trim();
+    (!name.is_empty()).then(|| (pb_int(&g, 3).unwrap_or(0), name.to_string()))
+}
+
+/// The model without Antigravity's tier and experiment tags (`gemini-4-hydrogen-tiered-high`
+/// → `gemini-4-hydrogen`, `claude-opus-5-5-medium` → `claude-opus-5-5`), as price lists name it.
+fn antigravity_model(raw: &str) -> String {
+    const TAGS: &[&str] = &["control", "tiered", "minimal", "low", "medium", "high", "xhigh", "max"];
+    let mut m = raw.trim().to_ascii_lowercase();
+    while let Some((head, tail)) = m.rsplit_once('-') {
+        if !TAGS.contains(&tail) || !head.contains('-') {
+            break;
+        }
+        m.truncate(head.len());
+    }
+    m
+}
+
+/// The user's text in a user-input step's `step_payload` (field 19, its text in 2).
+fn antigravity_prompt(payload: &[u8]) -> Option<String> {
+    let input = pb_fields(pb_bytes(&pb_fields(payload)?, 19)?)?;
+    clean_title(std::str::from_utf8(pb_bytes(&input, 2)?).ok()?)
+}
+
+/// Step type of the user's input.
+const AG_USER_INPUT: i64 = 14;
+
+/// One conversation's database (`conversations/<id>.db`).
+fn antigravity_db(p: &Path) -> anyhow::Result<ParseOut> {
+    let session = p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+    let c = open_db(p)?;
+    let mut calls: Vec<(u64, Rec)> = vec![];
+    {
+        let mut st = c.prepare("SELECT idx, metadata FROM steps WHERE metadata IS NOT NULL ORDER BY idx")?;
+        let mut rows = st.query([])?;
+        while let Some(r) = rows.next()? {
+            if let Some(call) = antigravity_step(&session, r.get(0)?, r.get_ref(1)?.as_blob()?) {
+                calls.push(call);
+            }
+        }
+    }
+    if calls.is_empty() {
+        return Ok((vec![], Titles::new()));
+    }
+    let mut models: HashMap<u64, String> = HashMap::new();
+    {
+        // One generation per model is enough; the largest rows carry whole prompts, so the
+        // smallest go first.
+        let mut st = c.prepare("SELECT data FROM gen_metadata WHERE data IS NOT NULL ORDER BY length(data)")?;
+        let mut rows = st.query([])?;
+        while let Some(r) = rows.next()? {
+            if let Some((m, name)) = antigravity_gen_model(r.get_ref(0)?.as_blob()?) {
+                models.entry(m).or_insert(name);
+            }
+            if calls.iter().all(|(m, _)| models.contains_key(m)) {
+                break;
+            }
+        }
+    }
+    let recs = calls
+        .into_iter()
+        .map(|(m, mut rec)| {
+            rec.model = models.get(&m).map_or_else(|| "unknown".into(), |n| antigravity_model(n));
+            rec
+        })
+        .collect();
+    // The title Antigravity generates comes from `antigravity_summaries` at each scan.
+    let payload: Option<Vec<u8>> =
+        c.query_row("SELECT step_payload FROM steps WHERE step_type = ?1 AND step_payload IS NOT NULL ORDER BY idx LIMIT 1", [AG_USER_INPUT], |r| r.get(0)).ok();
+    let mut titles = Titles::new();
+    if let Some(t) = payload.as_deref().and_then(antigravity_prompt) {
+        titles.insert(session, (T_PROMPT, t));
+    }
+    Ok((recs, titles))
+}
+
+/// The titles Antigravity generates for its conversations (`conversation_summaries.db`, next
+/// to the `conversations` folder). It writes them after a turn ends, so they are read at each
+/// scan rather than cached with the conversation's file.
+fn antigravity_summaries(db: &Path) -> HashMap<String, String> {
+    let Ok(c) = open_db(db) else { return HashMap::new() };
+    query_titles(&c, "SELECT conversation_id, title FROM conversation_summaries WHERE title != ''")
+}
+
 /// The titles read from a database, with the database's and its WAL's stats when read.
 type TitleDb = (Vec<Option<Stat>>, HashMap<String, String>);
 
@@ -1056,7 +1259,7 @@ fn scan_locked() -> Arc<Scanned> {
     let mut scope: Vec<String> = vec![];
     let mut changed = false;
     let mut titles: HashMap<(String, String), (u8, String)> = HashMap::new();
-    for found in discover(&[Kind::Codex, Kind::Claude, Kind::Gemini, Kind::OpenCode, Kind::ZCode, Kind::Hermes]) {
+    for found in discover(&[Kind::Codex, Kind::Claude, Kind::Gemini, Kind::OpenCode, Kind::ZCode, Kind::Hermes, Kind::Antigravity]) {
         let Found { kind, display: root, files: list, scope: s } = found;
         scope.extend(s);
         let mut todo: Vec<Job> = vec![];
@@ -1095,6 +1298,7 @@ fn scan_locked() -> Arc<Scanned> {
         }
         let own: Vec<HashMap<String, String>> = match kind {
             Kind::Codex => vec![db_titles(&crate::sessions::state_path(), |_| crate::sessions::codex_titles())],
+            Kind::Antigravity => antigravity::conversation_dirs().iter().filter_map(|d| d.parent()).map(|d| db_titles(&d.join("conversation_summaries.db"), antigravity_summaries)).collect(),
             _ => vec![],
         };
         for (sid, title) in own.into_iter().flatten() {
@@ -1494,6 +1698,146 @@ mod tests {
         assert_eq!(json_str_field(r#"{"type":"user","sessionId":"s-1","x":1}"#, "sessionId"), Some("s-1"));
         assert_eq!(json_str_field(r#"{"type":"user"}"#, "sessionId"), None);
         assert_eq!(json_str_field(r#"{"sessionId":"a\"b"}"#, "sessionId"), None);
+    }
+
+    #[test]
+    fn database_titles_are_read_again_only_when_it_changes() {
+        let h = crate::util::TestHome::new("usage-title-db");
+        let db = h.0.join("conversation_summaries.db");
+        assert!(db_titles(&db, |_| panic!("no database, nothing to read")).is_empty());
+        let c = rusqlite::Connection::open(&db).unwrap();
+        c.execute_batch("CREATE TABLE conversation_summaries (conversation_id TEXT PRIMARY KEY, title TEXT NOT NULL DEFAULT ''); INSERT INTO conversation_summaries VALUES ('conv-1', '网关评审'), ('conv-2', '');").unwrap();
+        drop(c);
+        let t = db_titles(&db, antigravity_summaries);
+        assert_eq!(t.get("conv-1").map(String::as_str), Some("网关评审"));
+        assert!(!t.contains_key("conv-2"));
+        assert_eq!(db_titles(&db, |_| panic!("unchanged: from memory")), t);
+        let c = rusqlite::Connection::open(&db).unwrap();
+        c.execute("UPDATE conversation_summaries SET title = 'Later title' WHERE conversation_id = 'conv-2'", []).unwrap();
+        drop(c);
+        assert_eq!(db_titles(&db, antigravity_summaries).get("conv-2").map(String::as_str), Some("Later title"));
+    }
+
+    /// Protobuf encoding for the Antigravity tests.
+    fn pv(mut x: u64) -> Vec<u8> {
+        let mut out = vec![];
+        loop {
+            let b = (x & 0x7f) as u8;
+            x >>= 7;
+            if x == 0 {
+                out.push(b);
+                return out;
+            }
+            out.push(b | 0x80);
+        }
+    }
+
+    fn pint(field: u64, x: u64) -> Vec<u8> {
+        [pv(field << 3), pv(x)].concat()
+    }
+
+    fn pmsg(field: u64, body: &[u8]) -> Vec<u8> {
+        [pv(field << 3 | 2), pv(body.len() as u64), body.to_vec()].concat()
+    }
+
+    /// A step's `metadata` as Antigravity 2 writes it, with a fixed-width field to skip.
+    fn ag_meta(t: u64, model: u64, input: u64, output: u64, cache_read: u64, id: &str) -> Vec<u8> {
+        let usage = [pint(1, model), pint(2, input), pint(3, output), pint(5, cache_read), pint(6, 24), pmsg(7, id.as_bytes()), pint(9, 3), pint(10, output - 3)].concat();
+        [pmsg(1, &[pint(1, t), pint(2, 449_630_100)].concat()), pint(3, 2), vec![0x29, 1, 2, 3, 4, 5, 6, 7, 8], pmsg(9, &usage), pint(11, model)].concat()
+    }
+
+    fn ag_gen(model: u64, name: &str) -> Vec<u8> {
+        let g = [pint(3, model), pmsg(4, &pint(1, model)), pmsg(19, name.as_bytes()), pmsg(21, b"Display (High)")].concat();
+        [pmsg(1, &g), pmsg(4, b"2ab64bfe")].concat()
+    }
+
+    #[test]
+    fn protobuf_fields_and_bad_input() {
+        let b = [pint(1, 300), pmsg(2, b"hi"), vec![0x1d, 0, 0, 0, 0], pint(4, u64::MAX)].concat();
+        assert_eq!(pb_fields(&b), Some(vec![(1, Pb::Int(300)), (2, Pb::Bytes(b"hi")), (4, Pb::Int(u64::MAX))]));
+        assert_eq!(pb_fields(&[]), Some(vec![]));
+        // Truncated length, cut-off varint, group wire type.
+        assert_eq!(pb_fields(&[0x12, 5, b'a']), None);
+        assert_eq!(pb_fields(&[0x08, 0x80]), None);
+        assert_eq!(pb_fields(&[0x0b]), None);
+        assert_eq!(pb_fields(&[0x09, 1, 2]), None);
+    }
+
+    #[test]
+    fn antigravity_step_reads_the_usage() {
+        let (m, r) = antigravity_step("conv", 1, &ag_meta(1_797_055_997, 1532, 56252, 353, 18059, "BuYca9")).unwrap();
+        assert_eq!(m, 1532);
+        assert_eq!((r.t, r.input, r.output, r.cache_read, r.cache_write, r.official, r.calls), (1_797_055_997, 56252, 353, 18059, 0, true, 1));
+        assert_eq!(r.key, key_of(&["antigravity", "conv", "BuYca9"]));
+        // Without a response id the step number keeps calls apart.
+        let (_, r) = antigravity_step("conv", 7, &ag_meta(5, 1, 1, 4, 0, "")).unwrap();
+        assert_eq!(r.key, key_of(&["antigravity", "conv", "step-7"]));
+        // Steps without usage, without tokens, or that aren't protobuf.
+        assert!(antigravity_step("conv", 0, &pmsg(1, &pint(1, 5))).is_none());
+        assert!(antigravity_step("conv", 0, &[pmsg(1, &pint(1, 5)), pmsg(9, &pint(1, 1532))].concat()).is_none());
+        assert!(antigravity_step("conv", 0, b"\xff\xff").is_none());
+    }
+
+    #[test]
+    fn antigravity_models_drop_tier_tags() {
+        assert_eq!(antigravity_gen_model(&ag_gen(1525, "gemini-4-hydrogen")), Some((1525, "gemini-4-hydrogen".into())));
+        assert_eq!(antigravity_gen_model(&pmsg(1, &pint(3, 1))), None);
+        for (raw, want) in [
+            ("gemini-4-neon", "gemini-4-neon"),
+            ("gemini-4-neon-control", "gemini-4-neon"),
+            ("gemini-4-hydrogen-tiered-high", "gemini-4-hydrogen"),
+            ("Claude-Opus-5-5-Medium", "claude-opus-5-5"),
+            ("gemini-3.8-flash-low", "gemini-3.8-flash"),
+            ("gemini-3.5-flash-lite", "gemini-3.5-flash-lite"),
+            ("gemini-4-neon-fast", "gemini-4-neon-fast"),
+            ("high-max", "high-max"),
+        ] {
+            assert_eq!(antigravity_model(raw), want, "{raw}");
+        }
+    }
+
+    #[test]
+    fn wals_fold_into_their_database() {
+        let mut files = vec![
+            (PathBuf::from("c/a.db"), (100, 5)),
+            (PathBuf::from("c/a.db-wal"), (20, 9)),
+            (PathBuf::from("c/b.db"), (50, 7)),
+            (PathBuf::from("c/b.db-wal"), (0, 3)),
+            (PathBuf::from("c/gone.db-wal"), (1, 1)),
+        ];
+        merge_wals(&mut files);
+        assert_eq!(files, vec![(PathBuf::from("c/a.db"), (120, 9)), (PathBuf::from("c/b.db"), (50, 7))]);
+        assert!(Pick::ConvDb.keep(Path::new("x/conversations/a.db-wal")));
+        assert!(!Pick::ConvDb.keep(Path::new("x/conversations/a.db-shm")));
+        assert!(!Pick::ConvDb.keep(Path::new("x/other/a.db")));
+    }
+
+    #[test]
+    fn antigravity_conversation_database() {
+        let h = crate::util::TestHome::new("usage-antigravity");
+        let dir = h.0.join("conversations");
+        fs::create_dir_all(&dir).unwrap();
+        let db = dir.join("conv-1.db");
+        let c = rusqlite::Connection::open(&db).unwrap();
+        c.execute_batch("CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, metadata BLOB, step_payload BLOB); CREATE TABLE gen_metadata (idx INTEGER PRIMARY KEY, data BLOB);").unwrap();
+        let user = [pmsg(5, b"meta"), pmsg(19, &[pint(1, 2), pmsg(2, "Review the gateway\nsecond line".as_bytes())].concat())].concat();
+        c.execute("INSERT INTO steps VALUES (0, 14, ?1, ?2)", rusqlite::params![pmsg(1, &pint(1, 4)), user]).unwrap();
+        c.execute("INSERT INTO steps VALUES (1, 15, ?1, NULL)", [ag_meta(100, 1532, 10, 5, 2, "r1")]).unwrap();
+        c.execute("INSERT INTO steps VALUES (2, 15, ?1, NULL)", [ag_meta(200, 1525, 20, 6, 0, "r2")]).unwrap();
+        c.execute("INSERT INTO steps VALUES (3, 15, ?1, NULL)", [ag_meta(300, 1600, 30, 7, 0, "r3")]).unwrap();
+        // The big generation (the whole prompt) also names a model; a smaller one wins.
+        c.execute("INSERT INTO gen_metadata VALUES (0, ?1)", [[ag_gen(1532, "gemini-4-neon-high"), pmsg(30, &[b'x'; 4096])].concat()]).unwrap();
+        c.execute("INSERT INTO gen_metadata VALUES (1, ?1)", [ag_gen(1532, "gemini-4-neon-control")]).unwrap();
+        c.execute("INSERT INTO gen_metadata VALUES (2, ?1)", [ag_gen(1525, "gemini-4-hydrogen-tiered-high")]).unwrap();
+        drop(c);
+        let (recs, titles) = antigravity_db(&db).unwrap();
+        let got: Vec<_> = recs.iter().map(|r| (r.t, r.model.as_str(), r.session.as_str(), r.input)).collect();
+        assert_eq!(got, vec![(100, "gemini-4-neon", "conv-1", 10), (200, "gemini-4-hydrogen", "conv-1", 20), (300, "unknown", "conv-1", 30)]);
+        assert_eq!(titles.get("conv-1"), Some(&(T_PROMPT, "Review the gateway".into())));
+        // A conversation that never ran a turn has nothing to count.
+        let empty = dir.join("conv-2.db");
+        rusqlite::Connection::open(&empty).unwrap().execute_batch("CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, metadata BLOB, step_payload BLOB); CREATE TABLE gen_metadata (idx INTEGER PRIMARY KEY, data BLOB);").unwrap();
+        assert_eq!(antigravity_db(&empty).unwrap(), (vec![], Titles::new()));
     }
 
     /// Scans the real logs of this machine: `cargo test real_usage -- --ignored --nocapture`.

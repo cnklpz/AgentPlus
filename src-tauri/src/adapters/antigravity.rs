@@ -92,6 +92,12 @@ pub fn builtin_skills_dir() -> PathBuf {
     home().join(".gemini").join("antigravity").join("builtin").join("skills")
 }
 
+/// Where the desktop app and its CLI keep their conversations (one SQLite file each).
+pub fn conversation_dirs() -> Vec<PathBuf> {
+    let g = home().join(".gemini");
+    vec![g.join("antigravity").join("conversations"), g.join("antigravity-cli").join("conversations")]
+}
+
 pub fn state(inst: &Install) -> AgentState {
     let old = legacy(major_of(inst.version.as_deref()));
     *CACHED.lock().unwrap_or_else(|e| e.into_inner()) = Some((Instant::now(), major_of(inst.version.as_deref())));
