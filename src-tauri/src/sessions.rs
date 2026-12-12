@@ -66,7 +66,7 @@ pub struct RepairSummary {
     pub undone: bool,
 }
 
-fn state_path() -> PathBuf {
+pub(crate) fn state_path() -> PathBuf {
     codex_home().join(STATE_DB)
 }
 
@@ -318,6 +318,37 @@ pub fn recent_threads(since_ms: i64) -> Result<Vec<RecentThread>> {
         out.push(RecentThread { id, title: title.lines().next().unwrap_or("").to_string(), cwd: norm_path(&cwd), rollout: PathBuf::from(local_path(&rollout)) });
     }
     Ok(out)
+}
+
+/// Best-effort map of Codex thread id → human-readable title (name, title, or preview) from
+/// `state_5.sqlite`, for labeling sessions in usage stats.
+pub fn codex_titles() -> std::collections::HashMap<String, String> {
+    let mut out = std::collections::HashMap::new();
+    let p = state_path();
+    if !p.exists() {
+        return out;
+    }
+    let Ok(conn) = open_ro(&p) else { return out };
+    let Ok(mut col_st) = conn.prepare("SELECT name FROM pragma_table_info('threads')") else { return out };
+    let Ok(col_rows) = col_st.query_map([], |r| r.get::<_, String>(0)) else { return out };
+    let cols: Vec<String> = col_rows.filter_map(|c| c.ok()).collect();
+    let has = |c: &str| cols.iter().any(|x| x == c);
+    if !has("id") {
+        return out;
+    }
+    let col = |c: &str| if has(c) { format!("coalesce({c},'')") } else { "''".into() };
+    let sql = format!("SELECT id, {}, {}, {} FROM threads", col("name"), col("title"), col("preview"));
+    let Ok(mut stmt) = conn.prepare(&sql) else { return out };
+    let Ok(rows) = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?))) else { return out };
+    for row in rows.flatten() {
+        let (id, name, title, preview) = row;
+        if let Some(best) = [name, title, preview].into_iter().find_map(|s| s.lines().find(|l| !l.trim().is_empty()).map(|l| l.trim().chars().take(80).collect::<String>())) {
+            if !id.is_empty() && !best.is_empty() {
+                out.insert(id, best);
+            }
+        }
+    }
+    out
 }
 
 // ---------------------------------------------------------------- health

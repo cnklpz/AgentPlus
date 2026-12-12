@@ -335,8 +335,72 @@ export interface UsageCell {
   cacheWrite: number;
   /** API-equivalent cost in USD of the requests whose model has a price. */
   cost: number;
+  /** Per-component API costs (USD); sum equals `cost`. */
+  inputCost: number;
+  outputCost: number;
+  cacheReadCost: number;
+  cacheWriteCost: number;
+  /** Extra USD paid for cache writes above the regular input price. */
+  cacheWriteExtra: number;
+  /** Net USD saved by prompt caching (read discount minus cache-write premium). */
+  cacheSaved: number;
   /** Requests whose model has no price. */
   unpriced: number;
+}
+
+/** Usage aggregated by local weekday (0 = Mon .. 6 = Sun), hour (0..23), agent and source. */
+export interface UsageHourCell {
+  weekday: number;
+  hour: number;
+  agent: string;
+  source: UsageSource;
+  requests: number;
+  tokens: number;
+  cost: number;
+}
+
+/** Distinct conversation count per agent and bitmask of sources (1=official, 2=thirdParty, 4=gateway). */
+export interface UsageSessionGroup {
+  agent: string;
+  sourceMask: number;
+  count: number;
+}
+
+/** One high-spend conversation in the selected range. */
+export interface UsageTopSession {
+  session: string;
+  title?: string | null;
+  agent: string;
+  sourceMask: number;
+  model: string;
+  requests: number;
+  tokens: number;
+  cost: number;
+  lastAt: number;
+}
+
+/** Preceding equal-length period totals grouped by agent, source, and model. */
+export interface UsagePrevCell {
+  agent: string;
+  source: UsageSource;
+  model: string;
+  requests: number;
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  cost: number;
+  cacheSaved: number;
+}
+
+/** Month-to-date and trailing 7-day totals per agent and source. */
+export interface UsageMonthPaceCell {
+  agent: string;
+  source: UsageSource;
+  mtdCost: number;
+  mtdTokens: number;
+  recent7dCost: number;
+  recent7dTokens: number;
 }
 
 export interface UsageReport {
@@ -344,6 +408,24 @@ export interface UsageReport {
   to: number;
   bucket: "hour" | "day";
   cells: UsageCell[];
+  /** Local weekday × hour distribution across the selected range. */
+  hourly: UsageHourCell[];
+  /** Distinct sessions per agent and source bitmask. */
+  sessions: UsageSessionGroup[];
+  /** Top conversations by spend/tokens in the selected range. */
+  topSessions: UsageTopSession[];
+  /** Preceding equal-length period totals for delta comparison (empty when `from === 0`). */
+  prev: UsagePrevCell[];
+  /** The range has a previous window to compare with (it has a start). */
+  hasPrevWindow: boolean;
+  /** Agents and sources whose records start inside the previous window: a change against it
+   * would compare with a partial period. */
+  prevShort: { agent: string; source: UsageSource }[];
+  /** Current-month spend and trailing 7-day pace per agent and source. */
+  monthPace: UsageMonthPaceCell[];
+  monthDaysTotal: number;
+  monthDaysElapsed: number;
+  recent7dDays: number;
   /** Agent log records left out because the gateway counted them. */
   dedupedRequests: number;
   dedupedTokens: number;
@@ -1373,23 +1455,106 @@ function demoUsage(from: number, to: number, bucket: "hour" | "day"): UsageRepor
   ];
   const prices = demoPrices();
   const cells: UsageCell[] = [];
+  const hourlyMap = new Map<string, UsageHourCell>();
+  const prevMap = new Map<string, UsagePrevCell>();
+  const paceMap = new Map<string, UsageMonthPaceCell>();
   const first = new Date(start * 1000);
   if (bucket === "day") first.setHours(0, 0, 0, 0);
   else first.setMinutes(0, 0, 0);
+  const costOf = (model: string, input: number, output: number, cacheRead: number, cacheWrite: number) => {
+    const p = prices.entries.find((x) => x.model === model);
+    if (!p) return null;
+    const write = p.cacheWrite || p.input;
+    const inputCost = (input * p.input) / 1e6;
+    const outputCost = (output * p.output) / 1e6;
+    const cacheReadCost = (cacheRead * p.cacheRead) / 1e6;
+    const cacheWriteCost = (cacheWrite * write) / 1e6;
+    const cacheWriteExtra = (cacheWrite * Math.max(0, write - p.input)) / 1e6;
+    const cacheSaved = (cacheRead * Math.max(0, p.input - p.cacheRead)) / 1e6 - cacheWriteExtra;
+    return { cost: inputCost + outputCost + cacheReadCost + cacheWriteCost, inputCost, outputCost, cacheReadCost, cacheWriteCost, cacheWriteExtra, cacheSaved };
+  };
   for (let t = Math.floor(first.getTime() / 1000), i = 0; t < Math.min(to, now); t += step, i++) {
     const d = new Date(t * 1000);
-    const busy = (bucket === "hour" ? Math.max(0, Math.sin(((d.getHours() - 8) / 14) * Math.PI)) : d.getDay() % 6 ? 1 : 0.3) * (0.6 + 0.4 * Math.abs(Math.sin(i * 1.7)));
+    const weekday = (d.getDay() + 6) % 7;
+    const busy = (bucket === "hour" ? Math.max(0, Math.sin(((d.getHours() - 8) / 14) * Math.PI)) : d.getDay() % 6 ? 1 : 0.35) * (0.6 + 0.4 * Math.abs(Math.sin(i * 1.7)));
     for (const [agent, source, model, w] of kinds) {
       const requests = Math.round(busy * w * (bucket === "hour" ? 30 : 400));
       if (!requests) continue;
       const input = requests * 2400, output = requests * 900, cacheRead = requests * 42000, cacheWrite = source === "official" && agent === "claude" ? requests * 3000 : 0;
-      const p = prices.entries.find((x) => x.model === model);
-      const cost = p ? (input * p.input + output * p.output + cacheRead * p.cacheRead + cacheWrite * (p.cacheWrite || p.input)) / 1e6 : 0;
-      cells.push({ t, agent, source, model, requests, input, output, cacheRead, cacheWrite, cost, unpriced: p ? 0 : requests });
+      const cb = costOf(model, input, output, cacheRead, cacheWrite);
+      cells.push({
+        t, agent, source, model, requests, input, output, cacheRead, cacheWrite,
+        cost: cb?.cost ?? 0, inputCost: cb?.inputCost ?? 0, outputCost: cb?.outputCost ?? 0,
+        cacheReadCost: cb?.cacheReadCost ?? 0, cacheWriteCost: cb?.cacheWriteCost ?? 0,
+        cacheWriteExtra: cb?.cacheWriteExtra ?? 0, cacheSaved: cb?.cacheSaved ?? 0,
+        unpriced: cb ? 0 : requests,
+      });
+      // Include hour 23 and Sunday to exercise heatmap edge cells too.
+      const hours = bucket === "hour"
+        ? [[d.getHours(), 1] as const]
+        : [[10, 0.16], [11, 0.14], [14, 0.19], [15, 0.21], [16, 0.13], [21, 0.1], [23, 0.07]] as const;
+      const totalTok = input + output + cacheRead + cacheWrite;
+      for (const [hr, frac] of hours) {
+        const hk = `${weekday}:${hr}:${agent}:${source}`;
+        const h = hourlyMap.get(hk) ?? { weekday, hour: hr, agent, source, requests: 0, tokens: 0, cost: 0 };
+        h.requests += Math.max(1, Math.round(requests * frac));
+        h.tokens += Math.round(totalTok * frac);
+        h.cost += (cb?.cost ?? 0) * frac;
+        hourlyMap.set(hk, h);
+      }
+      if (from > 0) {
+        const pk = `${agent}:${source}:${model}`;
+        const pv = prevMap.get(pk) ?? { agent, source, model, requests: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0, cacheSaved: 0 };
+        const scale = model === "claude-opus-5-5" ? 0.82 : model === "gpt-5.1-codex" ? 1.09 : 0.91;
+        pv.requests += Math.round(requests * scale);
+        pv.input += Math.round(input * scale);
+        pv.output += Math.round(output * scale);
+        pv.cacheRead += Math.round(cacheRead * scale);
+        pv.cacheWrite += Math.round(cacheWrite * scale);
+        pv.cost += (cb?.cost ?? 0) * scale;
+        pv.cacheSaved += (cb?.cacheSaved ?? 0) * scale;
+        prevMap.set(pk, pv);
+      }
+      const mk = `${agent}:${source}`;
+      const mp = paceMap.get(mk) ?? { agent, source, mtdCost: 0, mtdTokens: 0, recent7dCost: 0, recent7dTokens: 0 };
+      mp.mtdCost += (cb?.cost ?? 0) * 1.4;
+      mp.mtdTokens += Math.round(totalTok * 1.4);
+      mp.recent7dCost += cb?.cost ?? 0;
+      mp.recent7dTokens += totalTok;
+      paceMap.set(mk, mp);
     }
   }
+  const sessions: UsageSessionGroup[] = [
+    { agent: "claude", sourceMask: 1, count: 42 },
+    { agent: "claude", sourceMask: 4, count: 14 },
+    { agent: "codex", sourceMask: 1, count: 31 },
+    { agent: "codex", sourceMask: 2, count: 9 },
+    { agent: "gemini", sourceMask: 1, count: 6 },
+  ];
+  const topSessions: UsageTopSession[] = [
+    { session: "sess-a7f2c910", title: l("Usage dashboard redesign & charts", "用量统计页改版与图表优化"), agent: "claude", sourceMask: 1, model: "claude-opus-5-5", requests: 184, tokens: 12_400_000, cost: 28.4, lastAt: now - 1800 },
+    { session: "019d3e18-4b2a", title: l("Fix gateway failover breaker", "修复本地网关熔断与重试"), agent: "codex", sourceMask: 1, model: "gpt-5.1-codex", requests: 142, tokens: 8_920_000, cost: 16.9, lastAt: now - 7200 },
+    { session: "sess-c41e88b1", title: l("Demo account & onboarding flow", "演示账户和演示流程"), agent: "claude", sourceMask: 1, model: "claude-opus-5-5", requests: 98, tokens: 6_300_000, cost: 14.2, lastAt: now - 25_000 },
+    { session: "019d2a04-9c1f", title: l("Refactor MCP config sync", "重构 MCP 配置同步逻辑"), agent: "codex", sourceMask: 2, model: "deepseek-v4", requests: 121, tokens: 5_480_000, cost: 8.6, lastAt: now - 54_000 },
+    { session: "sess-910b5e4d", title: l("Add custom date range picker", "自定义日期范围选择器"), agent: "claude", sourceMask: 4, model: "glm-5", requests: 87, tokens: 4_120_000, cost: 5.1, lastAt: now - 92_000 },
+    { session: "chat-77d1f20c", title: l("Review dark theme contrast", "暗色模式对比度检查"), agent: "gemini", sourceMask: 1, model: "gemini-2.5-pro", requests: 44, tokens: 2_380_000, cost: 3.4, lastAt: now - 140_000 },
+  ];
+  const nowDate = new Date(now * 1000);
+  const monthDaysTotal = new Date(nowDate.getFullYear(), nowDate.getMonth() + 1, 0).getDate();
+  const monthDaysElapsed = Math.max(1, nowDate.getDate() - 1 + nowDate.getHours() / 24);
   return {
-    from, to, bucket, cells, dedupedRequests: 312, dedupedTokens: 14_800_000, repeatedRequests: 41, ledgerSince: now - 20 * 86400, scannedAt: now,
+    from, to, bucket, cells,
+    hourly: [...hourlyMap.values()],
+    sessions,
+    topSessions,
+    prev: [...prevMap.values()],
+    hasPrevWindow: from > 0,
+    prevShort: [],
+    monthPace: [...paceMap.values()],
+    monthDaysTotal,
+    monthDaysElapsed,
+    recent7dDays: 7,
+    dedupedRequests: 312, dedupedTokens: 14_800_000, repeatedRequests: 41, ledgerSince: now - 20 * 86400, scannedAt: now,
     sources: [{ agent: "codex", files: 76, path: "~/.codex/sessions" }, { agent: "claude", files: 541, path: "~/.claude/projects" }, { agent: "gemini", files: 16, path: "~/.gemini/tmp" }],
     errors: [],
   };

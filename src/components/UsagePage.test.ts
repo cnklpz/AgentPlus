@@ -1,5 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { bucketTimes, cacheRate, niceMax, parseDraft, rangeWindow } from "./UsagePage";
+import { bucketTimes, cacheRate, niceMax, parseDraft, prevComplete, rangeWindow } from "./UsagePage";
+
+describe("prevComplete", () => {
+  const report = { hasPrevWindow: true, prevShort: [{ agent: "gemini", source: "official" as const }] };
+  it("holds unless a shown agent and source started inside the previous window", () => {
+    expect(prevComplete(report, (a) => a === "claude")).toBe(true);
+    expect(prevComplete(report, () => true)).toBe(false);
+    expect(prevComplete(report, (a, s) => a === "gemini" && s === "gateway")).toBe(true);
+  });
+  it("needs a previous window", () => {
+    expect(prevComplete({ hasPrevWindow: false, prevShort: [] }, () => true)).toBe(false);
+  });
+});
 
 const sec = (d: Date) => Math.floor(d.getTime() / 1000);
 
@@ -145,5 +157,94 @@ describe("isStale", () => {
     expect(isStale(now / 1000 - 5, now)).toBe(false);
     expect(isStale(now / 1000 - 15, now)).toBe(false);
     expect(isStale(now / 1000 - 16, now)).toBe(true);
+  });
+});
+
+describe("enriched analytics helpers", () => {
+  it("pctDelta returns signed relative change and null without a positive baseline", async () => {
+    const { pctDelta } = await import("./UsagePage");
+    expect(pctDelta(150, 100)).toBeCloseTo(0.5);
+    expect(pctDelta(75, 100)).toBeCloseTo(-0.25);
+    expect(pctDelta(100, 0)).toBeNull();
+    expect(pctDelta(0, 0)).toBeNull();
+  });
+
+  it("countSessions respects visible agents, agent filter, and source bitmasks without double-counting", async () => {
+    const { countSessions } = await import("./UsagePage");
+    const groups = [
+      { agent: "claude", sourceMask: 1, count: 10 }, // official only
+      { agent: "claude", sourceMask: 3, count: 4 },  // official + thirdParty
+      { agent: "codex", sourceMask: 4, count: 6 },   // gateway only
+      { agent: "hidden", sourceMask: 1, count: 99 },
+    ];
+    expect(countSessions(groups, ["claude", "codex"], "all", ["official", "thirdParty", "gateway"])).toBe(20);
+    expect(countSessions(groups, ["claude", "codex"], "claude", ["official"])).toBe(14);
+    expect(countSessions(groups, ["claude", "codex"], "claude", ["thirdParty"])).toBe(4);
+    expect(countSessions(groups, ["claude", "codex"], "all", ["gateway"])).toBe(6);
+    expect(countSessions(groups, ["claude", "codex"], "all", [])).toBe(0);
+  });
+
+  it("topGroups keeps top N and folds the remainder into __other__", async () => {
+    const { topGroups } = await import("./UsagePage");
+    const out = topGroups([["a", 10], ["b", 50], ["c", 30], ["d", 5], ["zero", 0]], 2);
+    expect(out).toEqual([
+      { key: "b", value: 50 },
+      { key: "c", value: 30 },
+      { key: "__other__", value: 15 },
+    ]);
+    expect(topGroups([["a", 10], ["b", 20]], 5)).toEqual([
+      { key: "b", value: 20 },
+      { key: "a", value: 10 },
+    ]);
+  });
+
+  it("activitySummary computes peak hour, peak weekday, and day vs night share", async () => {
+    const { activitySummary } = await import("./UsagePage");
+    const s = activitySummary([
+      { weekday: 2, hour: 14, agent: "claude", source: "official", requests: 10, tokens: 600, cost: 6 },
+      { weekday: 2, hour: 14, agent: "codex", source: "official", requests: 5, tokens: 100, cost: 1 },
+      { weekday: 5, hour: 23, agent: "claude", source: "official", requests: 4, tokens: 300, cost: 3 },
+    ], "tokens");
+    expect(s.peakHour).toBe(14);
+    expect(s.peakWeekday).toBe(2);
+    expect(s.maxCell).toBe(700);
+    expect(s.dayShare).toBeCloseTo(0.7);
+    expect(s.nightShare).toBeCloseTo(0.3);
+    expect(activitySummary([], "tokens").peakHour).toBeNull();
+  });
+
+  it("heatLevel uses a non-linear sqrt scale so spikes don't flatten regular hours", async () => {
+    const { heatLevel } = await import("./UsagePage");
+    expect(heatLevel(0, 100)).toBe(0);
+    expect(heatLevel(100, 0)).toBe(0);
+    expect(heatLevel(5, 100)).toBe(1);   // sqrt(0.05) = 0.22
+    expect(heatLevel(16, 100)).toBe(2);  // sqrt(0.16) = 0.40 (linear would be l1!)
+    expect(heatLevel(49, 100)).toBe(3);  // sqrt(0.49) = 0.70
+    expect(heatLevel(100, 100)).toBe(4);
+  });
+
+  it("calendar range picker helpers build Monday-first grids, auto-order clicks, and compute quick ranges", async () => {
+    const { daysBetween, monthCells, pickRangeDay, quickRange } = await import("./UsagePage");
+    // Dec 2026 starts on Tuesday (index 1 in Mon..Sun) and has 31 days.
+    const dec = monthCells(2026, 11);
+    expect(dec[0]).toBeNull();
+    expect(dec[1]).toBe("2026-12-01");
+    expect(dec[dec.length - 1]).toBe("2026-12-31");
+    expect(dec).toHaveLength(32);
+
+    // Two-click range selection auto-orders when second click is earlier.
+    const step1 = pickRangeDay({ from: "2026-11-19", to: "2026-12-02" }, "2026-11-28");
+    expect(step1).toEqual({ from: "2026-11-28", to: null });
+    expect(pickRangeDay(step1, "2026-11-20")).toEqual({ from: "2026-11-20", to: "2026-11-28" });
+    expect(pickRangeDay(step1, "2026-12-01")).toEqual({ from: "2026-11-28", to: "2026-12-01" });
+
+    // Inclusive day count and quick ranges.
+    expect(daysBetween("2026-11-19", "2026-12-02")).toBe(14);
+    expect(daysBetween("2026-12-02", "2026-12-02")).toBe(1);
+    const now = new Date(2026, 11, 2, 15, 0);
+    expect(quickRange("yesterday", now)).toEqual({ from: "2026-12-01", to: "2026-12-01" });
+    expect(quickRange("14d", now)).toEqual({ from: "2026-11-19", to: "2026-12-02" });
+    expect(quickRange("thisMonth", now)).toEqual({ from: "2026-12-01", to: "2026-12-02" });
+    expect(quickRange("lastMonth", now)).toEqual({ from: "2026-11-01", to: "2026-11-30" });
   });
 });

@@ -202,6 +202,26 @@ pub fn fetch_models_dev() -> anyhow::Result<usize> {
     Ok(n)
 }
 
+/// Per-component API cost (USD) of one record, plus net savings from prompt caching.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct CostBreakdown {
+    pub input: f64,
+    pub output: f64,
+    pub cache_read: f64,
+    pub cache_write: f64,
+    /// Extra USD paid for cache writes above the regular `input` price.
+    pub cache_write_extra: f64,
+    /// Net USD saved by prompt caching: read discount minus cache-write premium.
+    /// `total() + cache_saved` equals the uncached API cost (all prompt tokens at `input`).
+    pub cache_saved: f64,
+}
+
+impl CostBreakdown {
+    pub fn total(self) -> f64 {
+        self.input + self.output + self.cache_read + self.cache_write
+    }
+}
+
 impl Table {
     pub fn builtin() -> Table {
         Table { prices: BUILTIN.iter().map(|(k, v)| (k.to_string(), *v)).collect() }
@@ -238,11 +258,25 @@ impl Table {
             .map(|(_, p)| *p)
     }
 
-    pub fn cost(&self, model: &str, r: &Rec) -> Option<f64> {
+    pub fn cost_breakdown(&self, model: &str, r: &Rec) -> Option<CostBreakdown> {
         let p = self.find(model)?;
         // A model without a separate cache-write price bills cache writes as input.
         let write = if p.cache_write > 0.0 { p.cache_write } else { p.input };
-        Some((r.input as f64 * p.input + r.output as f64 * p.output + r.cache_read as f64 * p.cache_read + r.cache_write as f64 * write) / 1e6)
+        let read_saved = r.cache_read as f64 * (p.input - p.cache_read).max(0.0) / 1e6;
+        let write_extra = r.cache_write as f64 * (write - p.input).max(0.0) / 1e6;
+        Some(CostBreakdown {
+            input: r.input as f64 * p.input / 1e6,
+            output: r.output as f64 * p.output / 1e6,
+            cache_read: r.cache_read as f64 * p.cache_read / 1e6,
+            cache_write: r.cache_write as f64 * write / 1e6,
+            cache_write_extra: write_extra,
+            cache_saved: read_saved - write_extra,
+        })
+    }
+
+    #[cfg(test)]
+    pub fn cost(&self, model: &str, r: &Rec) -> Option<f64> {
+        self.cost_breakdown(model, r).map(CostBreakdown::total)
     }
 }
 
@@ -347,6 +381,14 @@ mod tests {
         let r = Rec { input: 1_000_000, output: 1_000_000, cache_read: 1_000_000, cache_write: 1_000_000, ..Default::default() };
         assert!((t.cost("gpt-5", &r).unwrap() - (1.25 + 10.0 + 0.125 + 1.25)).abs() < 1e-9);
         assert!((t.cost("claude-opus-5-5", &r).unwrap() - (4.0 + 20.0 + 0.2 + 5.0)).abs() < 1e-9);
+        let b = t.cost_breakdown("claude-opus-5-5", &r).unwrap();
+        assert!((b.input - 4.0).abs() < 1e-9);
+        assert!((b.output - 20.0).abs() < 1e-9);
+        assert!((b.cache_read - 0.2).abs() < 1e-9);
+        assert!((b.cache_write - 5.0).abs() < 1e-9);
+        assert!((b.cache_write_extra - 1.0).abs() < 1e-9);
+        assert!((b.cache_saved - 2.8).abs() < 1e-9);
+        assert!((b.total() + b.cache_saved - 32.0).abs() < 1e-9);
     }
 
     #[test]

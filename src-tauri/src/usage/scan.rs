@@ -38,7 +38,7 @@ impl Kind {
 }
 
 /// Bump when parsing changes, so cached records are read again.
-const CACHE_VERSION: u32 = 2;
+const CACHE_VERSION: u32 = 4;
 const MAX_ERRORS: usize = 5;
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -46,6 +46,8 @@ struct Cached {
     len: u64,
     mtime: u64,
     recs: Vec<Rec>,
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    titles: Titles,
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -99,6 +101,8 @@ fn save_cache(c: &CacheFile) {
 pub struct Scanned {
     /// Records per agent, in file order.
     pub agents: Vec<(String, Vec<Rec>)>,
+    /// Best-effort `(agent, session_id) -> title` collected from logs and session databases.
+    pub titles: HashMap<(String, String), String>,
     pub sources: Vec<SourceInfo>,
     pub errors: Vec<String>,
     /// When the scan ran (Unix seconds).
@@ -329,12 +333,78 @@ fn file_stat(p: &Path) -> Option<Stat> {
     Some((m.len(), m.modified().ok()?.duration_since(UNIX_EPOCH).ok()?.as_micros() as u64))
 }
 
-fn parse(kind: Kind, p: &Path) -> anyhow::Result<Vec<Rec>> {
+/// Session id → (rank, title): see `T_SUB`…`T_CUSTOM`.
+type Titles = HashMap<String, (u8, String)>;
+type ParseOut = (Vec<Rec>, Titles);
+
+/// How good a session title is. A subagent's first prompt, filed under its parent session,
+/// only stands in when the parent has nothing better.
+const T_SUB: u8 = 0;
+/// The session's first prompt.
+const T_PROMPT: u8 = 1;
+/// A summary the agent wrote.
+const T_SUMMARY: u8 = 2;
+/// A title the agent generated or keeps in its database.
+const T_TITLE: u8 = 3;
+/// A title the user set.
+const T_CUSTOM: u8 = 4;
+
+/// Keeps the better title: a higher rank wins; at the same rank a later summary or title
+/// replaces an earlier one, while the first prompt stays the first.
+fn note_title<K: Eq + std::hash::Hash>(map: &mut HashMap<K, (u8, String)>, key: K, rank: u8, title: String) {
+    match map.get_mut(&key) {
+        Some(cur) if rank > cur.0 || (rank == cur.0 && rank >= T_SUMMARY) => *cur = (rank, title),
+        Some(_) => {}
+        None => {
+            map.insert(key, (rank, title));
+        }
+    }
+}
+
+/// First readable line of a session title or user prompt, skipping internal XML wrapper tags.
+fn clean_title(raw: &str) -> Option<String> {
+    let line = raw
+        .lines()
+        .map(str::trim)
+        .find(|l| {
+            !l.is_empty()
+                && !l.starts_with("<local-command-")
+                && !l.starts_with("<command-")
+                && !l.starts_with("<system-")
+                && !l.starts_with("<environment_context")
+                && !l.starts_with("<user_instructions")
+                && !l.starts_with("<INSTRUCTIONS")
+        })?;
+    let collapsed: String = line.split_whitespace().collect::<Vec<_>>().join(" ");
+    let clipped: String = collapsed.chars().take(80).collect();
+    (!clipped.is_empty()).then_some(clipped)
+}
+
+/// Extracts readable text from a string or content-block array (`[{type:"text", text:"..."}]`).
+fn content_text(v: &serde_json::Value) -> Option<String> {
+    match v {
+        serde_json::Value::String(s) => clean_title(s),
+        serde_json::Value::Array(items) => items.iter().find_map(|it| {
+            if let Some(s) = it.as_str() {
+                return clean_title(s);
+            }
+            let kind = it.get("type").and_then(|x| x.as_str()).unwrap_or("text");
+            if matches!(kind, "text" | "input_text") {
+                it.get("text").and_then(|x| x.as_str()).and_then(clean_title)
+            } else {
+                None
+            }
+        }),
+        _ => None,
+    }
+}
+
+fn parse(kind: Kind, p: &Path) -> anyhow::Result<ParseOut> {
     let stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or_default();
     match kind {
-        Kind::Codex => Ok(codex_lines(lines(p)?, codex_file_session(stem))),
-        Kind::Claude => Ok(claude_lines(lines(p)?, stem)),
-        Kind::Gemini => Ok(gemini_chat(&fs::read_to_string(p)?)),
+        Kind::Codex => Ok(codex_lines_titled(lines(p)?, codex_file_session(stem))),
+        Kind::Claude => Ok(claude_lines_titled(lines(p)?, stem)),
+        Kind::Gemini => Ok(gemini_chat_titled(&fs::read_to_string(p)?)),
         Kind::OpenCode => opencode_db(p),
         Kind::ZCode => zcode_db(p),
         Kind::Hermes => hermes_db(p),
@@ -379,6 +449,7 @@ struct CxPayload {
     session_id: Option<String>,
     model_provider: Option<String>,
     model: Option<String>,
+    message: Option<String>,
     info: Option<CxInfo>,
 }
 
@@ -413,13 +484,18 @@ impl CxUsage {
 /// Codex writes a `token_count` event after each model call: the running total and the
 /// call's own usage (`last_token_usage`). An event repeating the previous total is a
 /// re-report, not a call. Input counts include cached tokens; output includes reasoning.
-fn codex_lines(lines: impl Iterator<Item = String>, file_session: String) -> Vec<Rec> {
+fn codex_lines_titled(lines: impl Iterator<Item = String>, file_session: String) -> ParseOut {
     let mut out = vec![];
     let (mut session, mut provider, mut model) = (None::<String>, None::<String>, None::<String>);
     let mut root = String::new();
+    let mut title: Option<String> = None;
     let mut prev = CxUsage::default();
     for line in lines {
-        if !(line.contains("\"token_count\"") || line.contains("\"session_meta\"") || line.contains("\"turn_context\"")) {
+        if !(line.contains("\"token_count\"")
+            || line.contains("\"session_meta\"")
+            || line.contains("\"turn_context\"")
+            || (title.is_none() && line.contains("\"user_message\"")))
+        {
             continue;
         }
         let Ok(l) = serde_json::from_str::<CxLine>(&line) else { continue };
@@ -435,6 +511,11 @@ fn codex_lines(lines: impl Iterator<Item = String>, file_session: String) -> Vec
             "turn_context" => {
                 if let Some(m) = l.payload.model.filter(|m| !m.is_empty()) {
                     model = Some(m);
+                }
+            }
+            "event_msg" if l.payload.kind.as_deref() == Some("user_message") => {
+                if title.is_none() {
+                    title = l.payload.message.as_deref().and_then(clean_title);
                 }
             }
             "event_msg" if l.payload.kind.as_deref() == Some("token_count") => {
@@ -462,13 +543,26 @@ fn codex_lines(lines: impl Iterator<Item = String>, file_session: String) -> Vec
                     cache_write: write,
                     official: provider.as_deref().unwrap_or("openai") == "openai",
                     key: key_of(&[&stamp, &total.total_tokens.to_string(), &last.total_tokens.to_string()]),
-            calls: 1,
+                    calls: 1,
                 });
             }
             _ => {}
         }
     }
-    out
+    let mut titles = Titles::new();
+    if let Some(t) = title {
+        // A subagent thread's prompt is its task, not the conversation's.
+        let (sid, rank) = if !root.is_empty() { (root, T_SUB) } else { (session.unwrap_or(file_session), T_PROMPT) };
+        if !sid.is_empty() {
+            titles.insert(sid, (rank, t));
+        }
+    }
+    (out, titles)
+}
+
+#[cfg(test)]
+fn codex_lines(lines: impl Iterator<Item = String>, file_session: String) -> Vec<Rec> {
+    codex_lines_titled(lines, file_session).0
 }
 
 // ---------------------------------------------------------------- Claude Code
@@ -482,6 +576,14 @@ struct ClLine {
     session_id: Option<String>,
     #[serde(rename = "requestId")]
     request_id: Option<String>,
+    /// A subagent's line (in its own file, or in the parent's in older releases).
+    #[serde(rename = "isSidechain", default)]
+    is_sidechain: bool,
+    #[serde(rename = "customTitle")]
+    custom_title: Option<String>,
+    #[serde(rename = "aiTitle")]
+    ai_title: Option<String>,
+    summary: Option<String>,
     message: Option<ClMsg>,
 }
 
@@ -490,6 +592,7 @@ struct ClMsg {
     id: Option<String>,
     model: Option<String>,
     usage: Option<ClUsage>,
+    content: Option<serde_json::Value>,
 }
 
 #[derive(Deserialize, Default)]
@@ -503,16 +606,61 @@ struct ClUsage {
 
 /// Claude Code writes one line per content block of a reply, each carrying the reply's
 /// usage: lines with the same message and request id are one call (the largest counts win).
-fn claude_lines(lines: impl Iterator<Item = String>, file_session: &str) -> Vec<Rec> {
+/// Title priority per session: custom-title > ai-title > summary > first real user prompt.
+fn claude_lines_titled(lines: impl Iterator<Item = String>, file_session: &str) -> ParseOut {
     let mut out: Vec<Rec> = vec![];
     let mut at: HashMap<u64, usize> = HashMap::new();
+    let mut picked = Titles::new();
+    let mut note = |sid: &str, rank: u8, title: String| {
+        if !sid.is_empty() {
+            note_title(&mut picked, sid.to_string(), rank, title);
+        }
+    };
+    // Sessions that already have a title from a prompt: their later user lines (tool results
+    // too, often large) are not parsed.
+    let mut prompted: std::collections::HashSet<String> = Default::default();
     for line in lines {
-        if !line.contains("\"usage\"") || !line.contains("\"assistant\"") {
+        let is_usage = line.contains("\"usage\"") && line.contains("\"assistant\"");
+        let is_title = line.contains("\"custom-title\"") || line.contains("\"ai-title\"") || line.contains("\"summary\"");
+        let is_user = !is_usage
+            && !is_title
+            && (line.contains("\"type\":\"user\"") || line.contains("\"type\": \"user\""))
+            && !json_str_field(&line, "sessionId").or(Some(file_session)).is_some_and(|sid| prompted.contains(sid));
+        if !is_usage && !is_title && !is_user {
             continue;
         }
         let Ok(l) = serde_json::from_str::<ClLine>(&line) else { continue };
-        if l.kind.as_deref() != Some("assistant") {
-            continue;
+        let sid = l.session_id.as_deref().unwrap_or(file_session);
+        match l.kind.as_deref() {
+            Some("custom-title") => {
+                if let Some(t) = l.custom_title.as_deref().and_then(clean_title) {
+                    note(sid, T_CUSTOM, t);
+                }
+                continue;
+            }
+            Some("ai-title") => {
+                if let Some(t) = l.ai_title.as_deref().and_then(clean_title) {
+                    note(sid, T_TITLE, t);
+                }
+                continue;
+            }
+            Some("summary") => {
+                if let Some(t) = l.summary.as_deref().and_then(clean_title) {
+                    note(sid, T_SUMMARY, t);
+                }
+                continue;
+            }
+            Some("user") => {
+                if let Some(t) = l.message.and_then(|m| m.content).and_then(|c| content_text(&c)) {
+                    note(sid, if l.is_sidechain { T_SUB } else { T_PROMPT }, t);
+                    if !l.is_sidechain {
+                        prompted.insert(sid.to_string());
+                    }
+                }
+                continue;
+            }
+            Some("assistant") => {}
+            _ => continue,
         }
         let Some(m) = l.message else { continue };
         let Some(u) = m.usage else { continue };
@@ -532,7 +680,7 @@ fn claude_lines(lines: impl Iterator<Item = String>, file_session: &str) -> Vec<
             t,
             official: model.starts_with("claude-"),
             model,
-            session: l.session_id.unwrap_or_else(|| file_session.to_string()),
+            session: sid.to_string(),
             alt_session: String::new(),
             input: u.input_tokens,
             output: u.output_tokens,
@@ -554,7 +702,23 @@ fn claude_lines(lines: impl Iterator<Item = String>, file_session: &str) -> Vec<
         }
         out.push(rec);
     }
-    out
+    (out, picked)
+}
+
+/// The value of a top-level `"key":"value"` string in a JSON line, found without parsing it
+/// (None when absent or escaped).
+fn json_str_field<'a>(line: &'a str, key: &str) -> Option<&'a str> {
+    let pat = format!("\"{key}\":\"");
+    let start = line.find(&pat)? + pat.len();
+    let rest = &line[start..];
+    let end = rest.find('"')?;
+    let v = &rest[..end];
+    (!v.contains('\\')).then_some(v)
+}
+
+#[cfg(test)]
+fn claude_lines(lines: impl Iterator<Item = String>, file_session: &str) -> Vec<Rec> {
+    claude_lines_titled(lines, file_session).0
 }
 
 // ---------------------------------------------------------------- Gemini CLI
@@ -574,6 +738,7 @@ struct GmMsg {
     #[serde(rename = "type")]
     kind: Option<String>,
     model: Option<String>,
+    content: Option<serde_json::Value>,
     tokens: Option<GmTokens>,
 }
 
@@ -588,33 +753,49 @@ struct GmTokens {
 }
 
 /// Gemini CLI keeps a chat per file; `input` includes the cached tokens.
-fn gemini_chat(text: &str) -> Vec<Rec> {
-    let Ok(c) = serde_json::from_str::<GmChat>(text) else { return vec![] };
+fn gemini_chat_titled(text: &str) -> ParseOut {
+    let Ok(c) = serde_json::from_str::<GmChat>(text) else { return (vec![], HashMap::new()) };
     let session = c.session_id.unwrap_or_default();
-    c.messages
-        .into_iter()
-        .filter(|m| m.kind.as_deref() == Some("gemini"))
-        .filter_map(|m| {
-            let tk = m.tokens?;
-            let t = ts(m.timestamp.as_deref())?;
-            let model = m.model.unwrap_or_else(|| "unknown".into());
-            let cached = tk.cached.min(tk.input);
-            let rec = Rec {
-                t,
-                official: model.starts_with("gemini-"),
-                model,
-                session: session.clone(),
-                alt_session: String::new(),
-                input: tk.input - cached + tk.tool,
-                output: tk.output + tk.thoughts,
-                cache_read: cached,
-                cache_write: 0,
-                key: m.id.as_deref().map_or(0, |id| key_of(&[&session, id])),
+    let mut title: Option<String> = None;
+    let mut recs = vec![];
+    for m in c.messages {
+        if title.is_none() && m.kind.as_deref() == Some("user") {
+            title = m.content.as_ref().and_then(content_text);
+            continue;
+        }
+        if m.kind.as_deref() != Some("gemini") {
+            continue;
+        }
+        let (Some(tk), Some(t)) = (m.tokens, ts(m.timestamp.as_deref())) else { continue };
+        let model = m.model.unwrap_or_else(|| "unknown".into());
+        let cached = tk.cached.min(tk.input);
+        let rec = Rec {
+            t,
+            official: model.starts_with("gemini-"),
+            model,
+            session: session.clone(),
+            alt_session: String::new(),
+            input: tk.input - cached + tk.tool,
+            output: tk.output + tk.thoughts,
+            cache_read: cached,
+            cache_write: 0,
+            key: m.id.as_deref().map_or(0, |id| key_of(&[&session, id])),
             calls: 1,
-            };
-            (rec.tokens() > 0).then_some(rec)
-        })
-        .collect()
+        };
+        if rec.tokens() > 0 {
+            recs.push(rec);
+        }
+    }
+    let mut titles = Titles::new();
+    if let Some(t) = title.filter(|_| !session.is_empty()) {
+        titles.insert(session, (T_PROMPT, t));
+    }
+    (recs, titles)
+}
+
+#[cfg(test)]
+fn gemini_chat(text: &str) -> Vec<Rec> {
+    gemini_chat_titled(text).0
 }
 
 // ---------------------------------------------------------------- OpenCode
@@ -705,11 +886,30 @@ fn open_db(p: &Path) -> anyhow::Result<rusqlite::Connection> {
     Ok(c)
 }
 
-fn opencode_db(p: &Path) -> anyhow::Result<Vec<Rec>> {
+/// Softly queries `(id, title)` pairs from a SQLite table without failing if missing.
+fn query_titles(c: &rusqlite::Connection, sql: &str) -> HashMap<String, String> {
+    let mut titles = HashMap::new();
+    let Ok(mut st) = c.prepare(sql) else { return titles };
+    let Ok(rows) = st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))) else { return titles };
+    for (id, raw) in rows.flatten() {
+        if let Some(t) = clean_title(&raw).filter(|_| !id.is_empty()) {
+            titles.insert(id, t);
+        }
+    }
+    titles
+}
+
+fn ranked(titles: HashMap<String, String>, rank: u8) -> Titles {
+    titles.into_iter().map(|(k, v)| (k, (rank, v))).collect()
+}
+
+fn opencode_db(p: &Path) -> anyhow::Result<ParseOut> {
     let c = open_db(p)?;
     let mut st = c.prepare("SELECT id, session_id, data FROM message WHERE data LIKE '%\"tokens\"%' ORDER BY time_created")?;
     let rows = st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)))?;
-    Ok(rows.filter_map(Result::ok).filter_map(|(id, s, d)| opencode_msg(&id, &s, &d)).collect())
+    let recs = rows.filter_map(Result::ok).filter_map(|(id, s, d)| opencode_msg(&id, &s, &d)).collect();
+    let titles = ranked(query_titles(&c, "SELECT id, coalesce(title, '') FROM session WHERE title IS NOT NULL AND title != ''"), T_TITLE);
+    Ok((recs, titles))
 }
 
 // ---------------------------------------------------------------- ZCode
@@ -738,7 +938,7 @@ fn zcode_row(id: &str, session: &str, provider: &str, model: &str, at_ms: i64, i
     (rec.tokens() > 0).then_some(rec)
 }
 
-fn zcode_db(p: &Path) -> anyhow::Result<Vec<Rec>> {
+fn zcode_db(p: &Path) -> anyhow::Result<ParseOut> {
     let c = open_db(p)?;
     let mut st = c.prepare(
         "SELECT id, session_id, provider_id, model_id, COALESCE(completed_at, started_at), input_tokens, output_tokens, cache_read_input_tokens, cache_creation_input_tokens \
@@ -747,7 +947,9 @@ fn zcode_db(p: &Path) -> anyhow::Result<Vec<Rec>> {
     let rows = st.query_map([], |r| {
         Ok(zcode_row(&r.get::<_, String>(0)?, &r.get::<_, String>(1)?, &r.get::<_, String>(2)?, &r.get::<_, String>(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?, r.get(8)?))
     })?;
-    Ok(rows.filter_map(Result::ok).flatten().collect())
+    let recs = rows.filter_map(Result::ok).flatten().collect();
+    let titles = ranked(query_titles(&c, "SELECT id, coalesce(title, '') FROM sessions WHERE title IS NOT NULL AND title != ''"), T_TITLE);
+    Ok((recs, titles))
 }
 
 // ---------------------------------------------------------------- Hermes
@@ -773,7 +975,7 @@ fn hermes_row(session: &str, model: &str, provider: &str, task: &str, last_seen:
     (rec.tokens() > 0 && last_seen > 0.0).then_some(rec)
 }
 
-fn hermes_db(p: &Path) -> anyhow::Result<Vec<Rec>> {
+fn hermes_db(p: &Path) -> anyhow::Result<ParseOut> {
     let c = open_db(p)?;
     let mut st = c.prepare(
         "SELECT u.session_id, u.model, u.billing_provider, u.task, COALESCE(u.last_seen, u.first_seen, s.started_at, 0), u.api_call_count, \
@@ -783,7 +985,31 @@ fn hermes_db(p: &Path) -> anyhow::Result<Vec<Rec>> {
     let rows = st.query_map([], |r| {
         Ok(hermes_row(&r.get::<_, String>(0)?, &r.get::<_, String>(1)?, &r.get::<_, String>(2)?, &r.get::<_, String>(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?, r.get(8)?, r.get(9)?))
     })?;
-    Ok(rows.filter_map(Result::ok).flatten().collect())
+    let recs = rows.filter_map(Result::ok).flatten().collect();
+    let titles = ranked(query_titles(&c, "SELECT id, coalesce(title, '') FROM sessions WHERE title IS NOT NULL AND title != ''"), T_TITLE);
+    Ok((recs, titles))
+}
+
+/// The titles read from a database, with the database's and its WAL's stats when read.
+type TitleDb = (Vec<Option<Stat>>, HashMap<String, String>);
+
+/// Titles an agent keeps in a database of its own, by database.
+static TITLE_DBS: Mutex<Option<HashMap<PathBuf, TitleDb>>> = Mutex::new(None);
+
+/// `load`'s titles from `db`, read again only when the database or its WAL changes.
+fn db_titles(db: &Path, load: impl FnOnce(&Path) -> HashMap<String, String>) -> HashMap<String, String> {
+    let stat = vec![file_stat(db), file_stat(&wal_of(db))];
+    if stat[0].is_none() {
+        return HashMap::new();
+    }
+    if let Some((s, t)) = crate::util::lock(&TITLE_DBS).as_ref().and_then(|m| m.get(db)) {
+        if *s == stat {
+            return t.clone();
+        }
+    }
+    let titles = load(db);
+    crate::util::lock(&TITLE_DBS).get_or_insert_with(HashMap::new).insert(db.to_path_buf(), (stat, titles.clone()));
+    titles
 }
 
 // ---------------------------------------------------------------- scanning
@@ -825,10 +1051,11 @@ fn scan_locked() -> Arc<Scanned> {
     let env = crate::env::id();
     let mut guard = crate::util::lock(&CACHE);
     let cache = guard.get_or_insert_with(load_cache);
-    let mut out = Scanned { agents: vec![], sources: vec![], errors: vec![], at: chrono::Local::now().timestamp() };
+    let mut out = Scanned { agents: vec![], titles: HashMap::new(), sources: vec![], errors: vec![], at: chrono::Local::now().timestamp() };
     let mut seen: std::collections::HashSet<String> = Default::default();
     let mut scope: Vec<String> = vec![];
     let mut changed = false;
+    let mut titles: HashMap<(String, String), (u8, String)> = HashMap::new();
     for found in discover(&[Kind::Codex, Kind::Claude, Kind::Gemini, Kind::OpenCode, Kind::ZCode, Kind::Hermes]) {
         let Found { kind, display: root, files: list, scope: s } = found;
         scope.extend(s);
@@ -843,8 +1070,8 @@ fn scan_locked() -> Arc<Scanned> {
         changed |= !todo.is_empty();
         for (k, res, (len, mtime)) in parse_many(kind, todo) {
             match res {
-                Ok(recs) => {
-                    cache.files.insert(k, Cached { len, mtime, recs });
+                Ok((recs, titles)) => {
+                    cache.files.insert(k, Cached { len, mtime, recs, titles });
                 }
                 Err(e) => {
                     if out.errors.len() < MAX_ERRORS {
@@ -856,10 +1083,27 @@ fn scan_locked() -> Arc<Scanned> {
         if list.is_empty() {
             continue;
         }
-        let recs: Vec<Rec> = list.iter().filter_map(|(p, _)| cache.files.get(&*p.to_string_lossy())).flat_map(|c| c.recs.iter().cloned()).collect();
-        out.sources.push(SourceInfo { agent: kind.agent().into(), files: list.len(), path: root.display().to_string() });
-        out.agents.push((kind.agent().into(), recs));
+        let agent_id = kind.agent();
+        let mut recs: Vec<Rec> = vec![];
+        for (p, _) in &list {
+            if let Some(c) = cache.files.get(&*p.to_string_lossy()) {
+                recs.extend(c.recs.iter().cloned());
+                for (sid, (rank, title)) in &c.titles {
+                    note_title(&mut titles, (agent_id.to_string(), sid.clone()), *rank, title.clone());
+                }
+            }
+        }
+        let own: Vec<HashMap<String, String>> = match kind {
+            Kind::Codex => vec![db_titles(&crate::sessions::state_path(), |_| crate::sessions::codex_titles())],
+            _ => vec![],
+        };
+        for (sid, title) in own.into_iter().flatten() {
+            note_title(&mut titles, (agent_id.to_string(), sid), T_TITLE, title);
+        }
+        out.sources.push(SourceInfo { agent: agent_id.into(), files: list.len(), path: root.display().to_string() });
+        out.agents.push((agent_id.into(), recs));
     }
+    out.titles = titles.into_iter().map(|(k, (_, t))| (k, t)).collect();
     let before = cache.files.len();
     // Forget only files gone from the folders just read: the other environment's (Windows or
     // a WSL distro) stay cached for when it is picked again.
@@ -887,7 +1131,7 @@ fn in_scope(key: &str, scope: &[String]) -> bool {
 
 /// A file to parse: cache key, path, (size, mtime).
 type Job = (String, PathBuf, (u64, u64));
-type Parsed = (String, anyhow::Result<Vec<Rec>>, (u64, u64));
+type Parsed = (String, anyhow::Result<ParseOut>, (u64, u64));
 
 /// Parses files on a few threads (the first scan can be gigabytes of logs).
 fn parse_many(kind: Kind, todo: Vec<Job>) -> Vec<Parsed> {
@@ -1170,6 +1414,86 @@ mod tests {
         let s = scan_cached(std::time::Duration::from_secs(300));
         println!("reused for a range switch: {} agents in {:?}", s.agents.len(), t.elapsed());
         crate::env::force(crate::env::Target::Windows);
+    }
+
+    #[test]
+    fn extracts_session_titles_from_claude_codex_and_gemini() {
+        let (_, cl) = claude_lines_titled(
+            it(&[
+                r#"{"type":"user","sessionId":"s1","message":{"role":"user","content":"first prompt"}}"#,
+                r#"{"type":"ai-title","sessionId":"s1","aiTitle":"Auto AI Title"}"#,
+                r#"{"type":"custom-title","sessionId":"s1","customTitle":"Renamed Session"}"#,
+                r#"{"type":"user","sessionId":"s2","message":{"role":"user","content":"<local-command-caveat>skip</local-command-caveat>\nReal question here"}}"#,
+            ]),
+            "fallback",
+        );
+        assert_eq!(cl.get("s1"), Some(&(T_CUSTOM, "Renamed Session".into())));
+        assert_eq!(cl.get("s2"), Some(&(T_PROMPT, "Real question here".into())));
+
+        let (_, cx) = codex_lines_titled(
+            it(&[
+                META,
+                r#"{"timestamp":"2026-11-10T14:06:03Z","type":"event_msg","payload":{"type":"user_message","message":"Fix the login chart\nsecond line"}}"#,
+            ]),
+            "f".into(),
+        );
+        assert_eq!(cx.get("01a1c5c7-861e-78b0-bd26-5a127b4adfa0"), Some(&(T_PROMPT, "Fix the login chart".into())));
+
+        let (_, gm) = gemini_chat_titled(r#"{"sessionId":"g1","messages":[{"type":"user","content":"Explain rust lifetimes"}]}"#);
+        assert_eq!(gm.get("g1"), Some(&(T_PROMPT, "Explain rust lifetimes".into())));
+    }
+
+    #[test]
+    fn subagent_prompts_rank_below_the_parents_titles() {
+        // A subagent's transcript carries the parent's session id.
+        let (_, sub) = claude_lines_titled(
+            it(&[r#"{"type":"user","isSidechain":true,"sessionId":"s1","message":{"role":"user","content":"Search the repo for X"}}"#]),
+            "agent-x",
+        );
+        assert_eq!(sub.get("s1"), Some(&(T_SUB, "Search the repo for X".into())));
+        let (_, main) = claude_lines_titled(
+            it(&[
+                r#"{"type":"user","sessionId":"s1","message":{"role":"user","content":"first prompt"}}"#,
+                r#"{"type":"user","sessionId":"s1","message":{"role":"user","content":"second prompt"}}"#,
+                r#"{"type":"custom-title","sessionId":"s1","customTitle":"Renamed Session"}"#,
+            ]),
+            "s1",
+        );
+        // Whichever file is read last, the parent's own title stays.
+        for order in [[&sub, &main], [&main, &sub]] {
+            let mut m = HashMap::new();
+            for t in order {
+                for (k, (r, v)) in t {
+                    note_title(&mut m, k.clone(), *r, v.clone());
+                }
+            }
+            assert_eq!(m["s1"].1, "Renamed Session");
+        }
+        // The first prompt stays the first; a later summary replaces an earlier one.
+        let mut m = HashMap::new();
+        note_title(&mut m, "a", T_PROMPT, "one".into());
+        note_title(&mut m, "a", T_PROMPT, "two".into());
+        assert_eq!(m["a"].1, "one");
+        note_title(&mut m, "a", T_SUMMARY, "s1".into());
+        note_title(&mut m, "a", T_SUMMARY, "s2".into());
+        note_title(&mut m, "a", T_SUB, "sub".into());
+        assert_eq!(m["a"], (T_SUMMARY, "s2".into()));
+        // A Codex subagent thread files its prompt under the root thread.
+        let (_, cx) = codex_lines_titled(
+            it(&[
+                r#"{"timestamp":"2026-11-10T14:06:00Z","type":"session_meta","payload":{"id":"child","session_id":"root","model_provider":"openai"}}"#,
+                r#"{"timestamp":"2026-11-10T14:06:03Z","type":"event_msg","payload":{"type":"user_message","message":"Subtask"}}"#,
+            ]),
+            "f".into(),
+        );
+        assert_eq!(cx.get("root"), Some(&(T_SUB, "Subtask".into())));
+    }
+
+    #[test]
+    fn json_fields_without_parsing() {
+        assert_eq!(json_str_field(r#"{"type":"user","sessionId":"s-1","x":1}"#, "sessionId"), Some("s-1"));
+        assert_eq!(json_str_field(r#"{"type":"user"}"#, "sessionId"), None);
+        assert_eq!(json_str_field(r#"{"sessionId":"a\"b"}"#, "sessionId"), None);
     }
 
     /// Scans the real logs of this machine: `cargo test real_usage -- --ignored --nocapture`.
