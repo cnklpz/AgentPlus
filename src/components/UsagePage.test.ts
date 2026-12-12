@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bucketTimes, cacheRate, niceMax, parseDraft, prevComplete, rangeWindow } from "./UsagePage";
+import { bucketTimes, cacheRate, niceMax, parseDraft, prevComplete, pricesDue, rangeWindow } from "./UsagePage";
 
 describe("prevComplete", () => {
   const report = { hasPrevWindow: true, prevShort: [{ agent: "gemini", source: "official" as const }] };
@@ -10,6 +10,19 @@ describe("prevComplete", () => {
   });
   it("needs a previous window", () => {
     expect(prevComplete({ hasPrevWindow: false, prevShort: [] }, () => true)).toBe(false);
+  });
+});
+
+describe("pricesDue", () => {
+  const now = Date.parse("2026-12-12T12:00:00Z");
+  const ago = (s: number) => now / 1000 - s;
+  it("fetches when never fetched or over an hour old", () => {
+    expect(pricesDue(null, now)).toBe(true);
+    expect(pricesDue(ago(3601), now)).toBe(true);
+  });
+  it("skips a fetch from the last hour", () => {
+    expect(pricesDue(ago(3600), now)).toBe(false);
+    expect(pricesDue(ago(5), now)).toBe(false);
   });
 });
 

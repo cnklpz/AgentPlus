@@ -460,6 +460,14 @@ export function prevComplete(report: Pick<UsageReport, "hasPrevWindow" | "prevSh
   return report.hasPrevWindow && !report.prevShort.some((p) => shown(p.agent, p.source));
 }
 
+/** models.dev prices fetched longer ago than this (seconds) are fetched again when the page opens. */
+const PRICES_MAX_AGE = 3600;
+
+/** Whether opening the page should fetch models.dev's prices (never fetched, or over an hour ago). */
+export function pricesDue(modelsDevAt: number | null, now = Date.now()): boolean {
+  return modelsDevAt === null || now / 1000 - modelsDevAt > PRICES_MAX_AGE;
+}
+
 /** The agents among `visible` (the sidebar's, in its order) that have usage in the cells. */
 export function agentsWithUsage(cells: { agent: string }[], visible: string[]): string[] {
   const used = new Set(cells.map((c) => c.agent));
@@ -517,6 +525,18 @@ export function UsagePage({ flash, visible }: { flash: Flash; visible: string[] 
     flash(t("usagePage.refreshed"));
   };
   const { data: prices, reload: reloadPrices } = useLoad(() => api.usagePrices(), []);
+  // Opening the page fetches models.dev's prices quietly: on success the costs just update,
+  // a failure leaves the prices as they were (the Prices panel can still fetch by hand).
+  const pricesTried = useRef(false);
+  useEffect(() => {
+    if (!prices || pricesTried.current) return;
+    pricesTried.current = true;
+    if (!pricesDue(prices.modelsDevAt)) return;
+    api.usageFetchPrices().then(() => {
+      void reloadPrices();
+      void load(REUSE_SCAN, true);
+    }, () => {});
+  }, [prices]);
 
   useEffect(() => {
     if (report && !entered) {
