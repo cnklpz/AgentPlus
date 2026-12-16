@@ -6,7 +6,7 @@
 //!   `isServiceTierAllowed = authMethod==="chatgpt" && !loading && requirements?.featureRequirements?.fast_mode!==false`
 //!   We drop the auth check, keeping the admin switch (`fast_mode === false`) intact.
 //!   Since 26.1007 the check is in the UI hook and in the request (see `patch_fast`);
-//!   since 26.1016 both accept more sign-ins.
+//!   since 26.1016 both accept more sign-ins; since 26.1212 the hook's check is a helper.
 //! - Full model names: the model-name formatter takes `stripGptPrefix` and turns
 //!   "GPT-6 Sol" into "6 Sol" unless a Statsig gate (only granted to ChatGPT accounts)
 //!   is on. We make it always return the full name.
@@ -184,6 +184,12 @@ pub(crate) fn by_version<T, R>(version: Option<[u32; 2]>, shapes: &[([u32; 2], T
 ///   if("chatgpt"!==n&&"personalAccessToken"!==n&&…)return null;let i=await (0,l.Wr)(e,t,…);return e.query.setData(
 /// The hook is copied into many chunks and the request is in another one, so each is
 /// patched wherever it is.
+/// Since 26.1212 the hook's sign-in list is a helper of its module, exported next to the hook
+/// (as `U`, and only used to decide on the service tier), and the request calls a module
+/// member without `(0,…)`:
+///   function d(e){return"chatgpt"===e||"personalAccessToken"===e||"amazonBedrock"===e}n.d(t,{},{B:function(e){…
+///   if("chatgpt"!==n&&"personalAccessToken"!==n&&…)return null;let a=await l.G(e,t,{priority:"critical"});return e.query.setData(
+/// The helper returns true for any sign-in.
 fn patch_fast(src: &str, version: Option<[u32; 2]>) -> Option<String> {
     static GATE: OnceLock<Regex> = OnceLock::new();
     static HOOK: OnceLock<Regex> = OnceLock::new();
@@ -192,6 +198,8 @@ fn patch_fast(src: &str, version: Option<[u32; 2]>) -> Option<String> {
     static REQUEST_LIST: OnceLock<Regex> = OnceLock::new();
     static HOOK_CHUNK: OnceLock<Regex> = OnceLock::new();
     static REQUEST_CHUNK: OnceLock<Regex> = OnceLock::new();
+    static HOOK_HELPER: OnceLock<Regex> = OnceLock::new();
+    static REQUEST_MEMBER: OnceLock<Regex> = OnceLock::new();
     enum Shape {
         /// Up to 26.1001: one expression with the auth check and `fast_mode`.
         Gate,
@@ -201,8 +209,16 @@ fn patch_fast(src: &str, version: Option<[u32; 2]>) -> Option<String> {
         AccessList,
         /// Since 26.1029: the same two checks, in separate chunks.
         Chunked,
+        /// Since 26.1212: the hook's check is a helper function.
+        Helper,
     }
-    let shapes = [([0, 0], Shape::Gate), ([26, 1007], Shape::Access), ([26, 1016], Shape::AccessList), (CHUNKED_SINCE, Shape::Chunked)];
+    let shapes = [
+        ([0, 0], Shape::Gate),
+        ([26, 1007], Shape::Access),
+        ([26, 1016], Shape::AccessList),
+        (CHUNKED_SINCE, Shape::Chunked),
+        ([26, 1212], Shape::Helper),
+    ];
     by_version(version, &shapes, |shape| match shape {
         Shape::Gate => {
             let re = cached(&GATE, r"([\w$]+)=[\w$]+&&!([\w$]+)&&([\w$]+)!=null&&[\w$]+\?\.requirements\?\.featureRequirements\?\.fast_mode!==!1");
@@ -242,6 +258,19 @@ fn patch_fast(src: &str, version: Option<[u32; 2]>) -> Option<String> {
                 r#"if\("chatgpt"!==[\w$]+(?:&&"\w+"!==[\w$]+)+\)return null;(let [\w$]+=await (?:\(0,[\w$.]+\)|[\w$]+)\([^;]{0,80};return [\w$]+\.query\.setData\()"#,
             );
             let hook_rep = format!("${{1}}=!0{FAST_MARK}${{2}}");
+            let request_rep = format!("if(!1)return null{FAST_MARK};${{1}}");
+            replace_each(src, &[(hook, &hook_rep), (request, &request_rep)])
+        }
+        Shape::Helper => {
+            let hook = cached(
+                &HOOK_HELPER,
+                r#"function ([\w$]+)\([\w$]+\)\{return"chatgpt"===[\w$]+(?:\|\|"\w+"===[\w$]+)+\}([\w$]+\.d\([\w$]+,\{\},\{B:function\()"#,
+            );
+            let request = cached(
+                &REQUEST_MEMBER,
+                r#"if\("chatgpt"!==[\w$]+(?:&&"\w+"!==[\w$]+)+\)return null;(let [\w$]+=await (?:\(0,[\w$.]+\)|[\w$.]+)\([^;]{0,80};return [\w$]+\.query\.setData\()"#,
+            );
+            let hook_rep = format!("function ${{1}}(){{return!0{FAST_MARK}}}${{2}}");
             let request_rep = format!("if(!1)return null{FAST_MARK};${{1}}");
             replace_each(src, &[(hook, &hook_rep), (request, &request_rep)])
         }
@@ -396,13 +425,36 @@ fn patch_banner(src: &str, version: Option<[u32; 2]>) -> Option<String> {
 ///   I=Y(b?Zd:!1,`3849065407`)  →  I=(Y(b?Zd:!1,`3849065407`),!1)
 /// Since 26.1029 the hook is a module member:
 ///   l3=(0,s._U)(er.JW,"3849065407")  →  l3=((0,s._U)(er.JW,"3849065407"),!1)
-fn patch_short(src: &str) -> Option<String> {
+/// Since 26.1212 the gate is an atom looked up in a family, read by an atom hook:
+///   l=i.L(o.W(s.J,"3849065407"))  →  l=(i.L(o.W(s.J,"3849065407")),!1)
+/// so the whole hook call is wrapped (the older shape would turn the atom into false).
+fn patch_short(src: &str, version: Option<[u32; 2]>) -> Option<String> {
     static RE: OnceLock<Regex> = OnceLock::new();
-    let re = cached(&RE, r#"(?:\(0,[\w$]+\.[\w$]+\)|[\w$]+)\([^(),]{1,40},(?:`3849065407`|"3849065407")\)"#);
-    match re.replace_all(src, format!("($0,!1{SHORT_MARK})")) {
-        Cow::Borrowed(_) => None,
-        Cow::Owned(s) => Some(s),
+    static ATOM: OnceLock<Regex> = OnceLock::new();
+    enum Shape {
+        /// Up to 26.1211: a hook that takes the gate.
+        Hook,
+        /// Since 26.1212: an atom hook around the gate's atom.
+        Atom,
     }
+    let shapes = [([0, 0], Shape::Hook), ([26, 1212], Shape::Atom)];
+    by_version(version, &shapes, |shape| {
+        let (re, rep) = match shape {
+            // Not right after a `.`: that is the 26.1212 family lookup, which has to stay an atom.
+            Shape::Hook => (
+                cached(&RE, r#"(^|[^\w$.])((?:\(0,[\w$]+\.[\w$]+\)|[\w$]+)\([^(),]{1,40},(?:`3849065407`|"3849065407")\))"#),
+                format!("${{1}}(${{2}},!1{SHORT_MARK})"),
+            ),
+            Shape::Atom => (
+                cached(&ATOM, r#"[\w$]+\.[\w$]+\([\w$]+\.[\w$]+\([^(),]{1,40},"3849065407"\)\)"#),
+                format!("($0,!1{SHORT_MARK})"),
+            ),
+        };
+        match re.replace_all(src, rep.as_str()) {
+            Cow::Borrowed(_) => None,
+            Cow::Owned(s) => Some(s),
+        }
+    })
 }
 
 /// Appends a style sheet to the bundle. Every bundle gets it, so the element id keeps it
@@ -425,7 +477,7 @@ pub fn patch_source(src: &str, want: Patches) -> (Option<String>, Vec<&'static s
         (NAMES_MARK, |s, _| patch_names(s)),
         (QUOTA_MARK, |s, _| patch_quota(s)),
         (BANNER_MARK, patch_banner),
-        (SHORT_MARK, |s, _| patch_short(s)),
+        (SHORT_MARK, patch_short),
         (SMOOTH_MARK, |s, _| patch_smooth(s)),
     ];
     let mut out: Option<String> = None;
@@ -1266,7 +1318,7 @@ mod tests {
         let hook = r#"h=(0,l.tn)(m),p=h?.authMethod==="chatgpt"||h?.authMethod==="personalAccessToken"||h?.authMethod==="amazonBedrock",g=h?.authMethod??null;u[0]!==m||u[1]!==g?(t={authMethod:g,hostId:m},u[0]=m):t=u[2];"#;
         let request = r#"async function p(e,t){let n=await (0,o.s)(e,t);if("chatgpt"!==n&&"personalAccessToken"!==n&&"amazonBedrock"!==n)return null;let i=await (0,l.Wr)(e,t,{priority:"critical"});return e.query.setData(l.b9,{authMethod:n,hostId:t},i),(0,r.W6)(i)}"#;
         let on = |v: &str| Patches { version: codex_version(v), ..FAST };
-        for want in [on("26.1029.7803.0"), on("27.1.0.0"), FAST] {
+        for want in [on("26.1029.7803.0"), on("26.1211.0.0"), FAST] {
             let out = patch_source(hook, want).0.unwrap();
             assert!(out.contains("h=(0,l.tn)(m),p=!0/*agentplus-fast*/,g=h?.authMethod??null;"), "{out}");
             assert_eq!(patch_source(&out, want), (None, vec![]));
@@ -1281,6 +1333,42 @@ mod tests {
         // A similar sign-in check (no `authMethod??null` after it) is left alone.
         let other = r#"c=("local"===J||K?.authMethod==="chatgpt"||K?.authMethod==="personalAccessToken")&&null!=Z"#;
         assert_eq!(patch_source(other, on("26.1029.7803.0")).0, None);
+    }
+
+    #[test]
+    fn patches_fast_helper_since_26_1212() {
+        // Codex 26.1212: the hook's sign-in list is a helper; the request calls a module member.
+        let hook = r#"u=n("Wuyk");function d(e){return"chatgpt"===e||"personalAccessToken"===e||"amazonBedrock"===e}n.d(t,{},{B:function(e){let t,n,c,f,m,g=(0,r.c)(19),p=l.y(o.D),h=e?.hostId??p,v=i.t(h),y=v?.authMethod;g[0]!==y?(t=d(y),g[0]=y,g[1]=t):t=g[1];"#;
+        let request = r#"q:async function(e,t){let n=await i.s(e,t);if("chatgpt"!==n&&"personalAccessToken"!==n&&"amazonBedrock"!==n)return null;let a=await l.G(e,t,{priority:"critical"});return e.query.setData(l.b,{authMethod:n,hostId:t},a),r.W(a)}"#;
+        let on = |v: &str| Patches { version: codex_version(v), ..FAST };
+        for want in [on("26.1212.5555.0"), on("27.1.0.0"), FAST] {
+            let out = patch_source(hook, want).0.unwrap();
+            assert!(out.contains(r#"u=n("Wuyk");function d(){return!0/*agentplus-fast*/}n.d(t,{},{B:function(e){"#), "{out}");
+            assert_eq!(patch_source(&out, want), (None, vec![]));
+            let out = patch_source(request, want).0.unwrap();
+            assert!(out.contains(r#"let n=await i.s(e,t);if(!1)return null/*agentplus-fast*/;let a=await l.G(e,t,"#), "{out}");
+            assert_eq!(patch_source(&out, want), (None, vec![]));
+        }
+        // 26.1029 keeps its own shape.
+        assert_eq!(patch_source(&format!("{hook}{request}"), on("26.1029.7803.0")), (None, vec!["Fast"]));
+        // Another sign-in helper (not exported next to the hook) is left alone.
+        let other = r#"function a(e){return"chatgpt"===e||"chatgptAuthTokens"===e}function s(e){return"free"===e}"#;
+        assert_eq!(patch_source(other, on("26.1212.5555.0")).0, None);
+    }
+
+    #[test]
+    fn patches_short_names_atom_since_26_1212() {
+        let on = |v: &str| Patches { version: codex_version(v), ..SHORT };
+        let gate = r#"function g(e){let o,t=(0,n.c)(3),d=i.L(l.W(a.J,"3849065407")),s=e.stripGptPrefix&&!d;nL=p.N(o.W(!!ta&&et.J,"3849065407")),x=i.L(l.W(a.J,"1234567890"))"#;
+        for want in [on("26.1212.5555.0"), SHORT] {
+            let out = patch_source(gate, want).0.unwrap();
+            assert!(out.contains(r#"d=(i.L(l.W(a.J,"3849065407")),!1/*agentplus-short*/),s="#), "{out}");
+            assert!(out.contains(r#"nL=(p.N(o.W(!!ta&&et.J,"3849065407")),!1/*agentplus-short*/),"#), "{out}");
+            assert!(out.ends_with(r#"x=i.L(l.W(a.J,"1234567890"))"#), "{out}");
+            assert_eq!(patch_source(&out, want), (None, vec![]));
+        }
+        // The older shape leaves the family lookup alone instead of turning the atom into false.
+        assert_eq!(patch_source(gate, on("26.1029.7803.0")), (None, vec![Patches::names()[4]]));
     }
 
     #[test]
