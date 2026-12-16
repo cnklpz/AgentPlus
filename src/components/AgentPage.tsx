@@ -451,7 +451,7 @@ function ConfigIssues({ st, draft, setDraft, providers, onEditProvider }: {
     if (i.kind === "key-missing") {
       return <button className="btn small" onClick={() => onEditProvider(p)}><Icon.key size={12} />{t("agentPage.issueAddKey")}</button>;
     }
-    if (i.kind === "api-key-sign-in") {
+    if (i.kind === "api-key-sign-in" || i.kind === "mix-unsupported") {
       return <button className="btn small" onClick={() => setDraft(editProvider(draft, base, { officialAuth: false }))}>{t("agentPage.issueMixOff")}</button>;
     }
     return null;

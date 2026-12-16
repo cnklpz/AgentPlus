@@ -34,6 +34,7 @@ export default {
   officialAuthOff: "Off: Codex uses only this provider's API key; no account sign-in needed.",
   mixApiKeySignIn: "Codex is signed in with an API key, so the mix won't take effect: after applying, sign out in Codex and sign in with a ChatGPT account.",
   mixNotSignedIn: "Codex isn't signed in with a ChatGPT account yet: sign in in Codex after applying.",
+  mixUnsupported: "The official sign-in mix no longer works since Codex 26.1212 (installed: {version}). Leave it off so Codex uses this provider's API key directly.",
   mixSyncOne: "Also turn on the Codex setting \"{a}\"",
   mixSyncTwo: "Also turn on the Codex settings \"{a}\" and \"{b}\"",
   mixSyncNote: "Running out of ChatGPT quota then won't block requests to this provider. Takes effect after restarting Codex through AgentPlus.",

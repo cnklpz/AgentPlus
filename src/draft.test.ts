@@ -359,6 +359,8 @@ describe("config issues", () => {
     expect(issueStaged(editProvider({}, p, { keyFromLibrary: "lib-1" }), issue("key-missing", "p"))).toBe(true);
     expect(issueStaged(edit, issue("api-key-sign-in", "p"))).toBe(false);
     expect(issueStaged(editProvider({}, p, { officialAuth: false }), issue("api-key-sign-in", "p"))).toBe(true);
+    expect(issueStaged(edit, issue("mix-unsupported", "p"))).toBe(false);
+    expect(issueStaged(editProvider({}, p, { officialAuth: false }), issue("mix-unsupported", "p"))).toBe(true);
     expect(issueStaged(deleteProvider({}, "p"), issue("key-missing", "p"))).toBe(true);
     expect(issueStaged(edit, issue("not-signed-in", null))).toBe(false);
   });

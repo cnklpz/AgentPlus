@@ -36,6 +36,7 @@ const zh: typeof en = {
   officialAuthOff: "关闭：Codex 只用这个供应商的密钥，不需要登录账号。",
   mixApiKeySignIn: "Codex 现在是 API Key 登录，混用不会生效：应用后请在 Codex 里退出登录，再用 ChatGPT 账号登录。",
   mixNotSignedIn: "Codex 还没有登录 ChatGPT 账号：应用后请在 Codex 里登录。",
+  mixUnsupported: "从 Codex 26.1212 起官方登录混用已失效（已安装 {version}）：请保持关闭，让 Codex 直接用此供应商的密钥。",
   mixSyncOne: "同时开启 Codex 设置里的「{a}」",
   mixSyncTwo: "同时开启 Codex 设置里的「{a}」和「{b}」",
   mixSyncNote: "ChatGPT 账号额度用完不影响发往这个供应商的请求；需经 AgentPlus 重启 Codex 生效。",

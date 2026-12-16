@@ -731,7 +731,17 @@ fn is_local(url: &str) -> bool {
 /// What in config.toml differs from how AgentPlus writes it, or keeps the official sign-in mix
 /// from working: keys kept elsewhere than ~/.codex/.env (editing the provider moves them),
 /// missing keys, and a sign-in that doesn't fit the mix.
-fn issues(doc: &DocumentMut, providers: &[Provider], cur: &str, auth: &Auth) -> Vec<Issue> {
+/// The first Codex release on which the official sign-in mix no longer works.
+const MIX_BROKEN_SINCE: [u32; 2] = [26, 1212];
+
+/// The official sign-in mix doesn't work on this Codex release (`detect`'s version; an
+/// unknown one is given the benefit of the doubt).
+fn mix_unsupported(version: Option<&str>) -> bool {
+    version.and_then(crate::cdp::codex_version).is_some_and(|v| v >= MIX_BROKEN_SINCE)
+}
+
+/// `mix_broken`: see `mix_unsupported`.
+fn issues(doc: &DocumentMut, providers: &[Provider], cur: &str, auth: &Auth, mix_broken: bool) -> Vec<Issue> {
     let (mut elsewhere, mut missing) = (vec![], vec![]);
     // The provider whose only key is the sign-in's (it loses it when Codex signs out).
     let mut key_in_sign_in = None;
@@ -761,6 +771,11 @@ fn issues(doc: &DocumentMut, providers: &[Provider], cur: &str, auth: &Auth) -> 
     if let Some(p) = providers.iter().find(|p| p.id == cur && p.official_auth) {
         let name = &p.name;
         match auth.sign_in {
+            // Signing in differently won't help: only turning the mix off does.
+            _ if mix_broken => sign_in.push(Issue::new("mix-unsupported", Some(&p.id), tr!(
+                "The official sign-in mix no longer works since Codex 26.1212, so \"{name}\" doesn't get it. Turn it off so Codex uses this provider's API key directly.",
+                "从 Codex 26.1212 起官方登录混用已失效，「{name}」的混用不会生效：请把它关掉，让 Codex 直接用此供应商的密钥。"
+            ))),
             SignIn::ApiKey => {
                 let mut text = tr!(
                     "Codex is signed in with an API key, so the official sign-in mix of \"{name}\" doesn't take effect and account features stay locked. Sign out in Codex, then sign in with a ChatGPT account. Don't need the mix? Turn it off.",
@@ -1013,7 +1028,8 @@ pub fn state(inst: &Install) -> AgentState {
     let fixed = raw == FIXED_ID;
     let auth = read_auth(&doc);
     st.providers = providers(&doc, &cur, &auth);
-    st.issues = issues(&doc, &st.providers, &cur, &auth);
+    st.mix_unsupported = mix_unsupported(inst.version.as_deref());
+    st.issues = issues(&doc, &st.providers, &cur, &auth, st.mix_unsupported);
     st.sign_in = Some(auth.sign_in.id().into());
     st.current_provider = Some(cur.clone());
     // Not on the fixed id yet, but could be (a custom provider is active).
@@ -1116,6 +1132,7 @@ pub fn state(inst: &Install) -> AgentState {
             l("Official sign-in mix", "官方登录混用"),
             match signed {
                 None => l("Off", "未开启"),
+                Some(_) if st.mix_unsupported => l("On · doesn't work on this Codex release", "已开启 · 当前 Codex 版本已失效"),
                 Some(SignIn::ChatGpt) => l("On · signed in with ChatGPT", "已开启 · ChatGPT 已登录"),
                 Some(SignIn::ApiKey) => l("On · but signed in with an API key", "已开启 · 但当前是 API Key 登录"),
                 Some(SignIn::None) => l("On · not signed in with ChatGPT", "已开启 · ChatGPT 未登录"),
@@ -2327,7 +2344,7 @@ base_url = \"http://127.0.0.1:1234/v1\"
         crate::env::set_test_vars(&[("SYS_KEY", "sk-sys")]);
         let doc = ELSEWHERE.parse::<DocumentMut>().unwrap();
         let auth = api_key_auth();
-        let list = issues(&doc, &providers(&doc, "cur", &auth), "cur", &auth);
+        let list = issues(&doc, &providers(&doc, "cur", &auth), "cur", &auth, false);
         let kinds: Vec<_> = list.iter().map(|i| (i.kind.as_str(), i.provider.as_deref().unwrap_or_default())).collect();
         // Keys to move first, then the sign-in, then keys to add; a local server needs none.
         assert_eq!(kinds, [
@@ -2343,15 +2360,32 @@ base_url = \"http://127.0.0.1:1234/v1\"
         assert!(list[5].text.contains("GONE_KEY"));
         // Signed in with ChatGPT: the mix works, but the relay gets the account token.
         let chatgpt = auth_from(&json!({ "tokens": { "access_token": "a" } }));
-        let list = issues(&doc, &providers(&doc, "cur", &chatgpt), "cur", &chatgpt);
+        let list = issues(&doc, &providers(&doc, "cur", &chatgpt), "cur", &chatgpt, false);
         let cur: Vec<_> = list.iter().filter(|i| i.provider.as_deref() == Some("cur")).collect();
         assert_eq!(cur.len(), 1);
         assert_eq!(cur[0].kind, "key-missing");
         assert!(cur[0].text.contains("ChatGPT 登录凭据"), "{}", cur[0].text);
         // Not signed in at all.
-        let list = issues(&doc, &providers(&doc, "cur", &Auth::default()), "cur", &Auth::default());
+        let list = issues(&doc, &providers(&doc, "cur", &Auth::default()), "cur", &Auth::default(), false);
         assert!(list.iter().any(|i| i.kind == "not-signed-in"));
         assert!(!list.iter().any(|i| i.kind == "api-key-sign-in"));
+        // A release the mix no longer works on: turning it off is all that helps, whatever the sign-in.
+        for a in [api_key_auth(), auth_from(&json!({ "tokens": { "access_token": "a" } })), Auth::default()] {
+            let list = issues(&doc, &providers(&doc, "cur", &a), "cur", &a, true);
+            let mix: Vec<_> = list.iter().map(|i| i.kind.as_str()).filter(|k| ["api-key-sign-in", "not-signed-in", "mix-unsupported"].contains(k)).collect();
+            assert_eq!(mix, ["mix-unsupported"]);
+            assert!(list.iter().any(|i| i.kind == "mix-unsupported" && i.text.contains("26.1212")));
+        }
+    }
+
+    #[test]
+    fn mix_is_unsupported_from_codex_26_1212() {
+        assert!(!mix_unsupported(Some("26.1029.7803.0")));
+        assert!(!mix_unsupported(Some("26.1211.1.0")));
+        assert!(mix_unsupported(Some("26.1212.5555.0")));
+        assert!(mix_unsupported(Some("27.1.0.0")));
+        assert!(!mix_unsupported(None));
+        assert!(!mix_unsupported(Some("unknown")));
     }
 
     #[test]
