@@ -114,6 +114,7 @@ export default {
   topSessionsTokensHint: "Most tokens in range",
   topSessionsReqsHint: "Most requests in range",
   noSessions: "No session IDs recorded in this range",
+  sessionRank: "Session {n}",
   bySource: "By source",
   byDay: "By day",
   byMonth: "By month",

@@ -15,6 +15,7 @@ import {
 } from "../api";
 import { locale, type TKey, t, tn, tx, useLang } from "../i18n";
 import { useLoad, usePopover } from "../hooks";
+import { usePrivacy } from "../privacy";
 import { agentLabel } from "../services";
 import { errText, type Flash } from "../util";
 import { ErrorBox, Seg, SegMulti } from "./controls";
@@ -380,6 +381,18 @@ function fmtHourSpan(h: number): string {
 
 function shortSessionId(id: string): string {
   return id.length > 22 ? `${id.slice(0, 10)}…${id.slice(-8)}` : id;
+}
+
+/** What a top-sessions row shows for its session. In privacy mode the title and ID give way
+ *  to the row's rank ("Session 1") with no tooltip; the numbers and the order stay. */
+export function sessionLabel(
+  s: Pick<UsageTopSession, "title" | "session">,
+  index: number,
+  privacy: boolean,
+): { text: string; tip?: string; mono: boolean } {
+  if (privacy) return { text: t("usagePage.sessionRank", { n: index + 1 }), mono: false };
+  if (s.title) return { text: s.title, tip: `${s.title}\n${s.session}`, mono: false };
+  return { text: shortSessionId(s.session), tip: s.session, mono: true };
 }
 
 /** Summarizes local weekday × hour activity cells for the heatmap and 24h profile. */
@@ -1496,6 +1509,7 @@ function CompositionCard({ total }: { total: Sum }) {
 
 /** Top conversations in the selected range ranked by the page's active metric. */
 function TopSessionsCard({ sessions, metric }: { sessions: UsageTopSession[]; metric: Metric }) {
+  const privacy = usePrivacy();
   const val = (s: UsageTopSession) => (metric === "cost" ? s.cost : metric === "requests" ? s.requests : s.tokens);
   const maxVal = sessions.reduce((m, s) => Math.max(m, val(s)), 0);
   const hintKey: TKey = metric === "cost"
@@ -1514,8 +1528,9 @@ function TopSessionsCard({ sessions, metric }: { sessions: UsageTopSession[]; me
         <div className="usage-empty muted small">{t("usagePage.noSessions")}</div>
       ) : (
         <div className="usage-sessions-list">
-          {sessions.map((s) => {
+          {sessions.map((s, i) => {
             const v = val(s);
+            const label = sessionLabel(s, i, privacy);
             const pct = maxVal > 0 ? (v / maxVal) * 100 : 0;
             return (
               <div key={`${s.agent}:${s.session}`} className="usage-session-row">
@@ -1523,11 +1538,7 @@ function TopSessionsCard({ sessions, metric }: { sessions: UsageTopSession[]; me
                   <AgentIcon id={s.agent as AgentId} size={18} />
                   <div className="usage-session-main">
                     <div className="usage-session-id">
-                      {s.title ? (
-                        <span className="usage-session-title" title={`${s.title}\n${s.session}`}>{s.title}</span>
-                      ) : (
-                        <span className="mono" title={s.session}>{shortSessionId(s.session)}</span>
-                      )}
+                      <span className={label.mono ? "mono" : "usage-session-title"} title={label.tip}>{label.text}</span>
                       <span className="muted tiny usage-session-time">{fmtSessionTime(s.lastAt)}</span>
                     </div>
                     <span className="usage-session-model">{agentLabel(s.agent)} · {s.model}</span>

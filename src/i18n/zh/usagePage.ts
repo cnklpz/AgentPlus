@@ -116,6 +116,7 @@ const zh: typeof en = {
   topSessionsTokensHint: "按 Token 排序",
   topSessionsReqsHint: "按请求数排序",
   noSessions: "这段时间没有带会话 ID 的记录",
+  sessionRank: "会话 {n}",
   bySource: "按来源",
   byDay: "按日期",
   byMonth: "按月",

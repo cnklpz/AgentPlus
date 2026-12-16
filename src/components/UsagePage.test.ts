@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bucketTimes, cacheRate, niceMax, parseDraft, prevComplete, pricesDue, rangeWindow } from "./UsagePage";
+import { bucketTimes, cacheRate, niceMax, parseDraft, prevComplete, pricesDue, rangeWindow, sessionLabel } from "./UsagePage";
 
 describe("prevComplete", () => {
   const report = { hasPrevWindow: true, prevShort: [{ agent: "gemini", source: "official" as const }] };
@@ -259,5 +259,25 @@ describe("enriched analytics helpers", () => {
     expect(quickRange("14d", now)).toEqual({ from: "2026-11-19", to: "2026-12-02" });
     expect(quickRange("thisMonth", now)).toEqual({ from: "2026-12-01", to: "2026-12-02" });
     expect(quickRange("lastMonth", now)).toEqual({ from: "2026-11-01", to: "2026-11-30" });
+  });
+});
+
+describe("sessionLabel", () => {
+  const titled = { title: "Fix the login bug", session: "0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b" };
+  const bare = { title: null, session: "0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b" };
+  it("shows the title with the full title and ID on hover", () => {
+    expect(sessionLabel(titled, 0, false)).toEqual({ text: titled.title, tip: `${titled.title}\n${titled.session}`, mono: false });
+  });
+  it("falls back to a shortened ID", () => {
+    expect(sessionLabel(bare, 0, false)).toEqual({ text: "0199a1b2-c…2e3f4a5b", tip: bare.session, mono: true });
+  });
+  it("hides the title and ID in privacy mode, numbering rows by rank", () => {
+    for (const s of [titled, bare]) {
+      const l = sessionLabel(s, 2, true);
+      expect(l.tip).toBeUndefined();
+      expect(l.text).toMatch(/\b3$/);
+      expect(l.text).not.toContain("Fix");
+      expect(l.text).not.toContain("0199");
+    }
   });
 });
