@@ -2,6 +2,16 @@
 
 Each version gets one section headed `## <version>`. On release, the text of that section becomes the GitHub release notes and is shown in AgentPlus's in-app update prompt, so it is written in both English and Chinese.
 
+## 0.6.7
+
+- 修复 Codex 26.1212 起注入界面补丁时提示「没找到：Fast」：Fast 选项重新可以注入显示；同时修复该版本下「模型名省略 GPT- 前缀」会让界面代码出错的问题
+- 从 Codex 26.1212 起官方登录混用已失效：开着混用时，Codex 页会提示并可一键关闭，编辑供应商时打开混用也会提醒
+- 隐私模式下，用量页的 Top 会话不再显示会话标题和 ID，改为按排名显示「会话 1」「会话 2」…
+
+- Fixes "not found: Fast" when patching the UI of Codex 26.1212 and later: the Fast option can be injected again, and "Drop the GPT- prefix" no longer breaks that release's UI code
+- The official sign-in mix no longer works since Codex 26.1212: with it on, the Codex page says so and can turn it off in one click, and the provider dialog warns when you turn it on
+- In privacy mode, the Usage page's top sessions show "Session 1", "Session 2"… by rank instead of session titles and IDs
+
 ## 0.6.6
 
 - 用量统计改版：指标卡对比上一周期的同一时段，横幅按近 7 天预估本月花费；新增费用构成与提示缓存净节省、Top 会话（显示各 Agent 日志里的会话标题）和「星期 × 时段」活跃热力图
