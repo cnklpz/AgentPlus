@@ -50,11 +50,7 @@ Download the latest build from [Releases](https://github.com/cnklpz/AgentPlus/re
 
 **Windows 10/11 (x64)** — `AgentPlus_<version>_x64-setup.exe`. The installer isn't code-signed yet, so SmartScreen may warn you on first launch; click *More info → Run anyway*.
 
-**macOS 11+ (experimental)** — `_aarch64.dmg` for Apple silicon, `_x64.dmg` for Intel. The app isn't notarized, so allow it under *System Settings → Privacy & Security*. If macOS insists it's damaged:
-
-```bash
-xattr -cr /Applications/AgentPlus.app
-```
+**macOS 11+ (experimental)** — `_aarch64.dmg` for Apple silicon, `_x64.dmg` for Intel. Signed with a Developer ID and notarized by Apple since 0.6.7, so it opens without a Gatekeeper warning.
 
 Linux packages aren't available yet.
 

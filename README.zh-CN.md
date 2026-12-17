@@ -50,11 +50,7 @@ Agent 也能在应用里直接重启。此外还有：命令面板（`Ctrl+K`）
 
 **Windows 10/11（x64）**：`AgentPlus_<版本>_x64-setup.exe`。安装包还没签名，首次运行时 SmartScreen 可能会拦截，点「更多信息 → 仍要运行」即可。
 
-**macOS 11+（实验性支持）**：Apple 芯片选 `_aarch64.dmg`，Intel 芯片选 `_x64.dmg`。应用没有公证，需要在「系统设置 → 隐私与安全性」里放行。如果 macOS 提示应用「已损坏」，执行：
-
-```bash
-xattr -cr /Applications/AgentPlus.app
-```
+**macOS 11+（实验性支持）**：Apple 芯片选 `_aarch64.dmg`，Intel 芯片选 `_x64.dmg`。从 0.6.7 起使用 Developer ID 签名并通过 Apple 公证，打开时不会再被 Gatekeeper 拦截。
 
 暂不提供 Linux 安装包。
 
