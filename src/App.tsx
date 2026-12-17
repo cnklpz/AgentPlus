@@ -23,7 +23,8 @@ import { ServiceDetail } from "./components/ServiceDetail";
 import { ImportLinkDialog } from "./components/ImportLink";
 import { type ServiceSave, ServiceDialog } from "./components/ServiceDialog";
 import { EnvSwitch } from "./components/EnvSwitch";
-import { checkUpdate, takeJustUpdated, useUpdate } from "./updater";
+import { checkUpdate, forgetOptionalUpdate, takeJustUpdated, updateRequired, useUpdate } from "./updater";
+import { UpdateRequired } from "./components/UpdateRequired";
 import { type SettingsTab, SettingsPage } from "./components/SettingsPage";
 import { PendingDialog } from "./components/PendingDialog";
 import { type CloseChoice, CloseDialog } from "./components/CloseDialog";
@@ -227,6 +228,8 @@ export default function App() {
   const showSticky = (text: string) => setToast({ id: ++toastSeq.current, text });
 
   // A new release: look once shortly after startup (Settings › About › Check for updates at startup).
+  // The check runs even with that switch off, so a required update (UpdateRequired) is never
+  // missed; an optional one is then dropped without a word.
   const update = useUpdate();
   // First start after an in-app update: say it is done.
   useEffect(() => {
@@ -237,9 +240,13 @@ export default function App() {
     }).catch(() => undefined);
   }, []);
   useEffect(() => {
-    if (!inTauri || !prefs.autoUpdate) return;
+    if (!inTauri) return;
     const timer = window.setTimeout(() => {
-      checkUpdate(true).then((info) => { if (info) flash(t("app.updateToast", { version: info.version }), false, 9000); });
+      checkUpdate(true).then((info) => {
+        if (!info || info.mandatory) return;
+        if (prefs.autoUpdate) flash(t("app.updateToast", { version: info.version }), false, 9000);
+        else forgetOptionalUpdate();
+      });
     }, 4000);
     return () => window.clearTimeout(timer);
   }, []);
@@ -1863,6 +1870,7 @@ export default function App() {
       )}
       {run && <RestartDialog run={run} onClose={closeRun} onCancel={cancelRun} />}
       {closeAsk && <CloseDialog onDone={closeAsk} />}
+      {updateRequired(update) && <UpdateRequired />}
       {toast && <div className={`toast${toast.error ? " error" : ""}`} role="status">{scrub(toast.text)}</div>}
     </div>
   );

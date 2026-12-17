@@ -53,6 +53,10 @@ Both `type` and `scope` are required lower-case ASCII kebab-case.
   changelog commit before it is `docs(changelog): add x.y.z notes`. Its `preversion`
   hook first refreshes the built-in prices from models.dev and commits any change as
   `chore(usage): refresh built-in prices` (`SKIP_PRICES=1` skips it when offline).
+- Required updates: set `minVersion` in `src-tauri/update-policy.json` (committed before
+  the tag) and installs older than it get a blocking "Update required" dialog, even with
+  "Check for updates at startup" off. It may not be newer than the release being tagged,
+  and it only reaches clients that already understand it (0.6.8 and later).
 - Never rewrite history that has been pushed.
 
 ## Internationalization (i18n)

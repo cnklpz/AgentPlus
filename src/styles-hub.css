@@ -524,6 +524,11 @@ button, input, textarea, select { font-family: inherit; }
 
 /* Confirm dialog */
 .confirm-bg { z-index: 90; }
+/* Required update: above every other dialog, and nothing behind it can be used. */
+.update-required-bg { z-index: 100; }
+.update-required .upd-bar { margin-top: 12px; }
+.update-required .upd-notes { margin-top: 10px; }
+.update-required .upd-hint { margin-top: 8px; }
 .modal.confirm { width: min(440px, 100%); }
 .confirm-body { display: flex; gap: 14px; padding: 20px 20px 16px; }
 .confirm-icon { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; flex-shrink: 0; background: var(--accent-soft); color: var(--accent); }

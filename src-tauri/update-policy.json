@@ -1,0 +1,4 @@
+{
+  "$comment": "minVersion: installed versions before it must update (a blocking prompt); null for none. Written into latest.json as min_version by scripts/updater-json.mjs; must not be newer than the release being built.",
+  "minVersion": null
+}

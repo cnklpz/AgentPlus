@@ -24,6 +24,9 @@ pub struct UpdateInfo {
     pub notes: Option<String>,
     /// RFC 3339, when the release says.
     pub date: Option<String>,
+    /// The running version is older than the release's `min_version`: it must update before it
+    /// can be used (the frontend blocks the window until it does).
+    pub mandatory: bool,
 }
 
 #[derive(serde::Serialize, Clone)]
@@ -40,6 +43,17 @@ fn info(u: &Update) -> UpdateInfo {
         current: u.current_version.clone(),
         notes: u.body.clone().filter(|s| !s.trim().is_empty()),
         date: u.raw_json.get("pub_date").and_then(|v| v.as_str()).map(String::from),
+        mandatory: mandatory(&u.raw_json, &u.current_version),
+    }
+}
+
+/// latest.json's optional `min_version` (written from src-tauri/update-policy.json): versions
+/// before it must update. A missing or unreadable value never forces an update.
+fn mandatory(raw: &serde_json::Value, current: &str) -> bool {
+    let parse = |v: &str| semver::Version::parse(v.trim().trim_start_matches(['v', 'V'])).ok();
+    match (raw.get("min_version").and_then(|v| v.as_str()).and_then(parse), parse(current)) {
+        (Some(min), Some(cur)) => cur < min,
+        _ => false,
     }
 }
 
@@ -100,4 +114,42 @@ async fn install(update: &Update, on_progress: &Channel<Progress>) -> Result<(),
         })?;
     let _ = on_progress.send(Progress::Install);
     update.install(bytes).map_err(|e| tr!("Install failed: {e}", "安装更新失败：{e}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::mandatory;
+    use serde_json::json;
+
+    #[test]
+    fn older_than_min_version_must_update() {
+        let raw = json!({ "version": "0.7.0", "min_version": "0.6.8" });
+        assert!(mandatory(&raw, "0.6.7"));
+        assert!(mandatory(&raw, "0.5.10"));
+        // A pre-release comes before its release.
+        assert!(mandatory(&raw, "0.6.8-rc.1"));
+    }
+
+    #[test]
+    fn min_version_itself_and_newer_need_not() {
+        let raw = json!({ "min_version": "0.6.8" });
+        assert!(!mandatory(&raw, "0.6.8"));
+        assert!(!mandatory(&raw, "0.6.9"));
+        assert!(!mandatory(&raw, "1.0.0"));
+    }
+
+    #[test]
+    fn a_v_prefix_and_spaces_are_accepted() {
+        assert!(mandatory(&json!({ "min_version": " v0.6.8 " }), "0.6.7"));
+    }
+
+    #[test]
+    fn missing_or_unreadable_values_never_force() {
+        assert!(!mandatory(&json!({ "version": "0.7.0" }), "0.1.0"));
+        assert!(!mandatory(&json!({ "min_version": null }), "0.1.0"));
+        assert!(!mandatory(&json!({ "min_version": 7 }), "0.1.0"));
+        assert!(!mandatory(&json!({ "min_version": "soon" }), "0.1.0"));
+        assert!(!mandatory(&json!({ "min_version": "0.6" }), "0.1.0"));
+        assert!(!mandatory(&json!({ "min_version": "0.6.8" }), "dev"));
+    }
 }

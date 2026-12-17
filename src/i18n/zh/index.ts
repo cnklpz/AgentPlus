@@ -21,6 +21,7 @@ import envSwitch from "./envSwitch";
 import comboBox from "./comboBox";
 import codexTimezone from "./codexTimezone";
 import closeDialog from "./closeDialog";
+import updateRequired from "./updateRequired";
 import settingsPage from "./settingsPage";
 import sessionsTab from "./sessionsTab";
 import maintenanceTab from "./maintenanceTab";
@@ -72,6 +73,7 @@ const zh: typeof en = {
   comboBox,
   codexTimezone,
   closeDialog,
+  updateRequired,
   settingsPage,
   sessionsTab,
   maintenanceTab,

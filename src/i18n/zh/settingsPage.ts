@@ -99,7 +99,7 @@ const zh: typeof en = {
   releaseNotes: "更新说明",
   viewRelease: "在 GitHub 查看",
   autoUpdate: "启动时检查更新",
-  autoUpdateHint: "仅提醒，不会自动安装。",
+  autoUpdateHint: "仅提醒，不会自动安装。关闭后仍会检查必需的更新。",
 
   dirUsed: "已使用这个目录",
   dirReset: "已恢复默认目录",

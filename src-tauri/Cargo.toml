@@ -39,6 +39,8 @@ getrandom = "0.2"
 plist = "1"
 tauri-plugin-single-instance = "2"
 tauri-plugin-updater = "2"
+# Compares the running version with latest.json's min_version (already pulled in by the updater).
+semver = "1"
 tauri-plugin-deep-link = "~2.4"
 argon2 = { version = "0.5", default-features = false, features = ["alloc"] }
 ring = "0.17"

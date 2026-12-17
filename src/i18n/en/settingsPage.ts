@@ -97,7 +97,7 @@ export default {
   releaseNotes: "Release notes",
   viewRelease: "View on GitHub",
   autoUpdate: "Check for updates at startup",
-  autoUpdateHint: "Notifies only; updates are installed manually.",
+  autoUpdateHint: "Notifies only; updates are installed manually. Required updates are checked even when this is off.",
 
   dirUsed: "Now using this folder",
   dirReset: "Restored the default folder",

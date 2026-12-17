@@ -7,9 +7,10 @@ const mock = vi.hoisted(() => ({
 }));
 vi.mock("./api", () => ({ api: mock }));
 
-const { checkUpdate, installUpdate, resetUpdate, takeJustUpdated, updateState } = await import("./updater");
+const { checkUpdate, forgetOptionalUpdate, installUpdate, resetUpdate, takeJustUpdated, updateRequired, updateState } = await import("./updater");
 
-const INFO: UpdateInfo = { version: "0.2.0", current: "0.1.0", notes: null, date: null };
+const INFO: UpdateInfo = { version: "0.2.0", current: "0.1.0", notes: null, date: null, mandatory: false };
+const REQUIRED: UpdateInfo = { ...INFO, mandatory: true };
 
 const storage = new Map<string, string>();
 const fakeStorage = {
@@ -52,6 +53,59 @@ describe("checkUpdate", () => {
     expect(mock.updateCheck).toHaveBeenCalledTimes(1);
     done(null);
     await first;
+  });
+});
+
+describe("required updates", () => {
+  it("block only while a required update is pending", async () => {
+    expect(updateRequired(updateState())).toBeNull();
+    mock.updateCheck.mockResolvedValueOnce(INFO);
+    await checkUpdate(true);
+    expect(updateRequired(updateState())).toBeNull();
+    mock.updateCheck.mockResolvedValueOnce(REQUIRED);
+    await checkUpdate(true);
+    expect(updateRequired(updateState())).toEqual(REQUIRED);
+  });
+
+  it("keep blocking while installing and after a failed install", async () => {
+    mock.updateCheck.mockResolvedValueOnce(REQUIRED);
+    await checkUpdate(true);
+    let seen: ReturnType<typeof updateRequired> = null;
+    mock.updateInstall.mockImplementationOnce(async (on) => {
+      on({ kind: "download", done: 1, total: 2 });
+      seen = updateRequired(updateState());
+      throw "disk full";
+    });
+    await installUpdate();
+    expect(seen).toEqual(REQUIRED);
+    expect(updateState()).toEqual({ kind: "error", error: "disk full", info: REQUIRED });
+    expect(updateRequired(updateState())).toEqual(REQUIRED);
+  });
+
+  it("a failed check never blocks", async () => {
+    mock.updateCheck.mockRejectedValueOnce("offline");
+    await checkUpdate();
+    expect(updateRequired(updateState())).toBeNull();
+  });
+});
+
+describe("forgetOptionalUpdate", () => {
+  it("drops an optional update found by the startup check", async () => {
+    mock.updateCheck.mockResolvedValueOnce(INFO);
+    await checkUpdate(true);
+    forgetOptionalUpdate();
+    expect(updateState()).toEqual({ kind: "idle" });
+  });
+
+  it("keeps a required one, and anything that is not a found update", async () => {
+    mock.updateCheck.mockResolvedValueOnce(REQUIRED);
+    await checkUpdate(true);
+    forgetOptionalUpdate();
+    expect(updateState()).toEqual({ kind: "available", info: REQUIRED });
+    mock.updateCheck.mockResolvedValueOnce(null);
+    await checkUpdate(true);
+    forgetOptionalUpdate();
+    expect(updateState()).toEqual({ kind: "latest" });
   });
 });
 

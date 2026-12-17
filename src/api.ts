@@ -1170,6 +1170,8 @@ export interface UpdateInfo {
   current: string;
   notes: string | null;
   date: string | null;
+  /** The running version is older than the release's minimum: it must update to be used. */
+  mandatory: boolean;
 }
 
 /** What an import link (agentplus:// or CC Switch's ccswitch://) asks to add. */
@@ -1959,7 +1961,7 @@ const demo: typeof real = {
   pickFolder: async () => "C:\\code\\newapp",
   updateCheck: async () => {
     await sleep(800);
-    return { version: "0.2.0", current: "0.1.0", notes: l("(Demo)\n- New: in-app updates\n- Assorted fixes", "（演示）\n- 新功能：应用内更新\n- 修复若干问题"), date: new Date().toISOString() };
+    return { version: "0.2.0", current: "0.1.0", notes: l("(Demo)\n- New: in-app updates\n- Assorted fixes", "（演示）\n- 新功能：应用内更新\n- 修复若干问题"), date: new Date().toISOString(), mandatory: false };
   },
   updateInstall: async (onProgress) => {
     const total = 9_400_000;

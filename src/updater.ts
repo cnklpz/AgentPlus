@@ -50,6 +50,20 @@ export async function checkUpdate(quiet = false): Promise<UpdateInfo | null> {
   }
 }
 
+/**
+ * Drops an optional update the startup check found while "Check for updates at startup" is off:
+ * that check runs only to catch a required one, so nothing else may show (no dot, no notice).
+ */
+export function forgetOptionalUpdate(): void {
+  if (state.kind === "available" && !state.info.mandatory) set({ kind: "idle" });
+}
+
+/** Whether the window must be blocked until this update is installed. */
+export const updateRequired = (s: UpdateState): UpdateInfo | null => {
+  const info = s.kind === "idle" || s.kind === "checking" || s.kind === "latest" ? null : s.info;
+  return info?.mandatory ? info : null;
+};
+
 /** The version an install was started for, so the restarted app can say it is done. */
 const INSTALLED_KEY = "agentplus.updatingTo";
 const bareVersion = (v: string) => v.trim().replace(/^v/i, "");
