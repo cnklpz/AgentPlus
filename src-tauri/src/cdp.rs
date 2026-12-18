@@ -29,6 +29,9 @@
 //!   drops it from every pseudo-element (the press effect still animates) and, when
 //!   Codex's own "Reduce motion" setting is on, stops the always-on pulses (the
 //!   `animate-pulse` loading bar, and since 26.1212 loading blocks and pulse dots).
+//! - Quick start: Codex shows its loading screen until the Statsig SDK's first feature-flag
+//!   fetch from ab.chatgpt.com ends, which takes the SDK's full 30 s deadline when the
+//!   connection hangs (blocked rather than refused). We cut the deadline to 3 s.
 //!
 //! The patches live in different bundles (app-initial, app-primary); every bundle is
 //! tried with every patch, and a patch is missing only when no bundle has it.
@@ -68,6 +71,7 @@ const QUOTA_MARK: &str = "/*agentplus-quota*/";
 const BANNER_MARK: &str = "/*agentplus-banner*/";
 const SHORT_MARK: &str = "/*agentplus-short*/";
 const SMOOTH_MARK: &str = "/*agentplus-smooth*/";
+const QUICK_MARK: &str = "/*agentplus-quick*/";
 const BUNDLE_HINTS: [&str; 2] = ["app-initial-", "app-primary-"];
 /// The first release with the chunked layout, for a window whose scripts don't tell yet.
 const CHUNKED_SINCE: [u32; 2] = [26, 1029];
@@ -89,6 +93,7 @@ pub struct Patches {
     pub usage_banner: bool,
     pub short_names: bool,
     pub smooth_scroll: bool,
+    pub quick_start: bool,
     /// The running Codex release (`[26, 928]` for 26.928.1915.0): picks the shape of a patch
     /// made for it (see `by_version`). None = unknown, every shape is tried, oldest first.
     pub version: Option<[u32; 2]>,
@@ -110,12 +115,12 @@ impl Patches {
         self.flags().contains(&true)
     }
 
-    fn flags(self) -> [bool; 6] {
-        [self.fast, self.full_names, self.quota, self.usage_banner, self.short_names, self.smooth_scroll]
+    fn flags(self) -> [bool; 7] {
+        [self.fast, self.full_names, self.quota, self.usage_banner, self.short_names, self.smooth_scroll, self.quick_start]
     }
 
     /// Display names, in the order `patch_source` applies them.
-    fn names() -> [&'static str; 6] {
+    fn names() -> [&'static str; 7] {
         [
             "Fast",
             crate::i18n::l("Full model names", "完整模型名"),
@@ -123,6 +128,7 @@ impl Patches {
             crate::i18n::l("Hide usage banners", "隐藏用量提示横幅"),
             crate::i18n::l("Drop the GPT- prefix", "省略 GPT- 前缀"),
             crate::i18n::l("Smoother scrolling", "滚动优化"),
+            crate::i18n::l("Quick start when ChatGPT is unreachable", "连不上 ChatGPT 时快速启动"),
         ]
     }
 
@@ -477,17 +483,32 @@ fn patch_smooth(src: &str) -> Option<String> {
     ))
 }
 
+/// Shortens how long the Statsig SDK waits for its first feature-flag fetch. Codex renders
+/// nothing until it ends, and without a `networkTimeoutMs` the SDK gives it 30 s:
+///   _getInitializeDeadline(e,t){if(e===s.Endpoint._initialize&&!0!==t&&null==this._netConfig.networkTimeoutMs)return Date.now()+3e4}
+/// When ab.chatgpt.com can't be reached and the connection just hangs (a firewall that drops
+/// the packets), the window stays on its loading screen for those 30 s. A refused connection
+/// fails at once, so plain offline was never slow. On a working network the fetch takes well
+/// under a second; past the deadline Codex starts with its cached or default flags and the
+/// SDK refreshes them later.
+fn patch_quick(src: &str) -> Option<String> {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    let re = cached(&RE, r"(_getInitializeDeadline\([\w$]+,[\w$]+\)\{if\([^{}]{1,200}\)return Date\.now\(\)\+)3e4\}");
+    replace_once(src, re, format!("${{1}}3e3{QUICK_MARK}}}"))
+}
+
 /// Applies the wanted patches that aren't in `src` yet. Returns the patched source
 /// (`None` when nothing changed) and the patches whose code couldn't be found.
 pub fn patch_source(src: &str, want: Patches) -> (Option<String>, Vec<&'static str>) {
     type Patch = (&'static str, fn(&str, Option<[u32; 2]>) -> Option<String>);
-    let patches: [Patch; 6] = [
+    let patches: [Patch; 7] = [
         (FAST_MARK, patch_fast),
         (NAMES_MARK, |s, _| patch_names(s)),
         (QUOTA_MARK, |s, _| patch_quota(s)),
         (BANNER_MARK, patch_banner),
         (SHORT_MARK, patch_short),
         (SMOOTH_MARK, |s, _| patch_smooth(s)),
+        (QUICK_MARK, |s, _| patch_quick(s)),
     ];
     let mut out: Option<String> = None;
     let mut missing = vec![];
@@ -1249,14 +1270,14 @@ mod tests {
         assert!(e.downcast_ref::<PortTimeout>().is_some());
     }
 
-    const FAST: Patches = Patches { fast: true, full_names: false, quota: false, usage_banner: false, short_names: false, smooth_scroll: false, version: None };
-    const NAMES: Patches = Patches { fast: false, full_names: true, quota: false, usage_banner: false, short_names: false, smooth_scroll: false, version: None };
-    const QUOTA: Patches = Patches { fast: false, full_names: false, quota: true, usage_banner: false, short_names: false, smooth_scroll: false, version: None };
-    const BANNER: Patches = Patches { fast: false, full_names: false, quota: false, usage_banner: true, short_names: false, smooth_scroll: false, version: None };
-    const BOTH: Patches = Patches { fast: true, full_names: true, quota: false, usage_banner: false, short_names: false, smooth_scroll: false, version: None };
-    const ALL: Patches = Patches { fast: true, full_names: true, quota: true, usage_banner: false, short_names: false, smooth_scroll: false, version: None };
-    const SHORT: Patches = Patches { fast: false, full_names: false, quota: false, usage_banner: false, short_names: true, smooth_scroll: false, version: None };
-    const SMOOTH: Patches = Patches { fast: false, full_names: false, quota: false, usage_banner: false, short_names: false, smooth_scroll: true, version: None };
+    const FAST: Patches = Patches { fast: true, full_names: false, quota: false, usage_banner: false, short_names: false, smooth_scroll: false, quick_start: false, version: None };
+    const NAMES: Patches = Patches { fast: false, full_names: true, quota: false, usage_banner: false, short_names: false, smooth_scroll: false, quick_start: false, version: None };
+    const QUOTA: Patches = Patches { fast: false, full_names: false, quota: true, usage_banner: false, short_names: false, smooth_scroll: false, quick_start: false, version: None };
+    const BANNER: Patches = Patches { fast: false, full_names: false, quota: false, usage_banner: true, short_names: false, smooth_scroll: false, quick_start: false, version: None };
+    const BOTH: Patches = Patches { fast: true, full_names: true, quota: false, usage_banner: false, short_names: false, smooth_scroll: false, quick_start: false, version: None };
+    const ALL: Patches = Patches { fast: true, full_names: true, quota: true, usage_banner: false, short_names: false, smooth_scroll: false, quick_start: false, version: None };
+    const SHORT: Patches = Patches { fast: false, full_names: false, quota: false, usage_banner: false, short_names: true, smooth_scroll: false, quick_start: false, version: None };
+    const SMOOTH: Patches = Patches { fast: false, full_names: false, quota: false, usage_banner: false, short_names: false, smooth_scroll: true, quick_start: false, version: None };
     const GATE: &str = "let x=1;d=a&&!u&&c!=null&&c?.requirements?.featureRequirements?.fast_mode!==!1,f;";
     const STRIP: &str = "join(``);return t?r.replace(/^GPT-/iu,``):r}function Cpa(){";
     // Codex 26.917 app-primary bundle.
@@ -1534,6 +1555,24 @@ mod tests {
     }
 
     #[test]
+    fn shortens_the_statsig_init_deadline() {
+        let quick = Patches { quick_start: true, ..Patches::default() };
+        // From the Statsig SDK chunk of 26.1215.
+        let src = "get(e){let t=this._getInternalRequestArgs(\"GET\",e);return this._sendRequest(t,void 0,this._getInitializeDeadline(e.urlConfig.endpoint,e.skipInitTracking))}\
+                   _getInitializeDeadline(e,t){if(e===s.Endpoint._initialize&&!0!==t&&null==this._netConfig.networkTimeoutMs)return Date.now()+3e4}_post(e,t,n){}";
+        let (out, missing) = patch_source(src, quick);
+        let out = out.unwrap();
+        assert!(missing.is_empty());
+        assert!(out.contains("null==this._netConfig.networkTimeoutMs)return Date.now()+3e3/*agentplus-quick*/}_post(e,t,n){}"));
+        // The call site is left alone, and a second pass changes nothing.
+        assert!(out.contains("this._getInitializeDeadline(e.urlConfig.endpoint,e.skipInitTracking))}"));
+        assert_eq!(patch_source(&out, quick), (None, vec![]));
+        // Another timeout of 30 s isn't touched.
+        let other = "setTimeout(()=>r(3e4),o);return Date.now()+3e4}";
+        assert_eq!(patch_source(other, quick).1, vec!["连不上 ChatGPT 时快速启动"]);
+    }
+
+    #[test]
     fn unblocks_send_on_rate_limit() {
         let (out, missing) = patch_source(BLOCK, QUOTA);
         let out = out.unwrap();
@@ -1691,7 +1730,7 @@ mod tests {
         // Full and short names are exclusive: check each set on its own.
         // CODEX_VERSION (e.g. 26.928.1915.0) picks the shapes as a restart would; unset tries all of them.
         let version = std::env::var("CODEX_VERSION").ok().as_deref().and_then(codex_version);
-        let all = Patches { fast: true, full_names: true, quota: true, usage_banner: true, short_names: false, smooth_scroll: true, version };
+        let all = Patches { fast: true, full_names: true, quota: true, usage_banner: true, short_names: false, smooth_scroll: true, quick_start: true, version };
         let short = Patches { short_names: true, version, ..Patches::default() };
         // The chunked layout (26.1029+) has its chunks in `async/` too, and every one is
         // patched, as on a restart.
@@ -1717,7 +1756,7 @@ mod tests {
                     if want.smooth_scroll && !here.smooth_scroll {
                         miss.push(Patches::names()[5]);
                     }
-                    for mark in [FAST_MARK, NAMES_MARK, QUOTA_MARK, BANNER_MARK, SHORT_MARK] {
+                    for mark in [FAST_MARK, NAMES_MARK, QUOTA_MARK, BANNER_MARK, SHORT_MARK, QUICK_MARK] {
                         let n = patched.as_deref().map_or(0, |p| p.matches(mark).count());
                         if n > 0 {
                             landed.push((format!("{}: {n}", path.file_name().unwrap().to_string_lossy()), mark));
