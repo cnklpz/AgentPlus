@@ -36,9 +36,9 @@ pub struct Injection {
 }
 
 /// Fast display, full model names, send after the quota runs out, hidden usage banners,
-/// dropping the "GPT-" prefix under the official sign-in mix, smoother scrolling, and quick start
-/// when ChatGPT is unreachable.
-pub const INJECTIONS: [Injection; 7] = [
+/// dropping the "GPT-" prefix under the official sign-in mix, smoother scrolling, quick start
+/// when ChatGPT is unreachable, and the local plugin directory.
+pub const INJECTIONS: [Injection; 8] = [
     Injection {
         key: "fast_inject",
         flag: "fastInject",
@@ -88,10 +88,17 @@ pub const INJECTIONS: [Injection; 7] = [
         off: ("- Disable quick start injection", "- 停用快速启动注入"),
         excludes: None,
     },
+    Injection {
+        key: "local_plugins",
+        flag: "localPlugins",
+        on: ("+ Enable local plugin directory injection (takes effect after restarting Codex via AgentPlus)", "+ 启用本地插件目录注入（通过 AgentPlus 重启 Codex 后生效）"),
+        off: ("- Disable local plugin directory injection", "- 停用本地插件目录注入"),
+        excludes: None,
+    },
 ];
 
 /// Which injections are on, in `INJECTIONS` order.
-fn injections_on(store: &Value) -> [bool; 7] {
+fn injections_on(store: &Value) -> [bool; 8] {
     INJECTIONS.map(|i| store::get_flag(store, ID, i.flag))
 }
 /// Codex writes the catalog's Fast tier id ("priority") when Fast is picked in its menu.
@@ -1063,7 +1070,7 @@ pub fn state(inst: &Install) -> AgentState {
         st.notes.push(l("config.toml has no model_catalog_json, so Codex fetches the model list online and it can't be edited here.", "config.toml 没有设置 model_catalog_json，模型列表由 Codex 在线获取，暂不能编辑。").into());
     }
 
-    let [inject, full_names, quota, hide_banner, short_names, smooth, quick] = injections_on(&store);
+    let [inject, full_names, quota, hide_banner, short_names, smooth, quick, local_plugins] = injections_on(&store);
     let tier = service_tier(&doc);
     let sl = status_line(&doc);
     let effs = efforts(&doc);
@@ -1111,6 +1118,9 @@ pub fn state(inst: &Install) -> AgentState {
         bool_setting("quick_start", l("Network", "网络"), l("Quick start when ChatGPT is unreachable", "连不上 ChatGPT 时快速启动"),
             l("Before showing anything, Codex fetches its feature flags from ab.chatgpt.com and waits up to 30 seconds for them. When that address is blocked and the connection just hangs, Codex stays on the loading screen that long. When on, restarting Codex through AgentPlus launches it with a debug port and gives up after 3 seconds, starting with the cached or default flags (a working network answers in well under a second).",
               "Codex 显示界面前要先从 ab.chatgpt.com 拉取功能开关，最多等 30 秒。这个地址被墙、连接一直挂着时，Codex 会在加载画面停这么久。开启后，通过 AgentPlus 重启 Codex 时会带调试端口启动，3 秒拉不到就放弃，先用缓存或默认的开关进入界面（网络正常时不到一秒就能拉到）。"), quick),
+        bool_setting("local_plugins", l("Plugins", "插件"), l("Show the local plugin directory", "显示本地插件目录"),
+            l("Since 26.1212 the plugins page lists the official directory from ChatGPT's servers, which only a ChatGPT sign-in gets, so with custom providers only installed plugins show. Codex still keeps a local copy of the official directory, which can be older than the online one. When on, restarting Codex through AgentPlus launches it with a debug port and lists that copy instead, also when signed in with ChatGPT. Plugins that connect to an app (Canva, Figma…) may still need a ChatGPT sign-in to work.",
+              "从 26.1212 起，插件页列出的官方目录来自 ChatGPT 服务器，只有 ChatGPT 账号登录才能拿到，用自定义供应商时只显示已安装的插件。Codex 本地仍保留一份官方目录，可能比在线目录旧。开启后，通过 AgentPlus 重启 Codex 时会带调试端口启动，改为列出这份本地目录（用 ChatGPT 账号登录时也一样）。需要连接应用的插件（Canva、Figma 等）可能仍要 ChatGPT 账号登录才能用。"), local_plugins),
         select_setting("reduced_motion", l("Interface", "界面"), l("Reduce motion", "减少动态效果"),
             l("[desktop] reduced-motion-preference, the same as Reduce motion in Codex's Settings › General › Appearance. On stops the spinners and loading shimmers, which otherwise make Codex redraw every frame while tasks run; System follows the Windows animation effects setting.",
               "[desktop] reduced-motion-preference，与 Codex「设置 → 常规 → 外观」里的「减少动态效果」相同。开启后停掉转圈图标和加载闪光，否则任务运行时 Codex 每一帧都要重绘；跟随系统则按 Windows 的动画效果设置。"),
@@ -1709,8 +1719,8 @@ pub fn dismiss_fixed_prompt() -> Result<()> {
 
 /// UI patches to apply when AgentPlus restarts Codex.
 pub fn ui_patches() -> crate::cdp::Patches {
-    let [fast, full_names, quota, usage_banner, short_names, smooth_scroll, quick_start] = injections_on(&store::load());
-    crate::cdp::Patches { fast, full_names, quota, usage_banner, short_names, smooth_scroll, quick_start, version: None }
+    let [fast, full_names, quota, usage_banner, short_names, smooth_scroll, quick_start, local_plugins] = injections_on(&store::load());
+    crate::cdp::Patches { fast, full_names, quota, usage_banner, short_names, smooth_scroll, quick_start, local_plugins, version: None }
 }
 
 #[cfg(test)]
@@ -2195,7 +2205,7 @@ http_headers = { X = \"1\" }
         for (i, inj) in INJECTIONS[..4].iter().enumerate() {
             let (diff, _, _) = plan(&[setting(inj.key, true)], false).unwrap();
             assert_eq!(diff_lines(&diff), [("AgentPlus · Codex 界面注入".to_string(), inj.on.1.to_string())]);
-            let mut want = [false; 7];
+            let mut want = [false; 8];
             want[..=i].fill(true);
             assert_eq!(injections_on(&store::load()), want);
             // Already on: no change.
@@ -2207,21 +2217,23 @@ http_headers = { X = \"1\" }
         let file = "AgentPlus · Codex 界面注入".to_string();
         let (diff, _, _) = plan(&[setting("short_names", true)], false).unwrap();
         assert_eq!(diff_lines(&diff), [(file.clone(), "- 停用完整模型名注入".to_string()), (file.clone(), INJECTIONS[4].on.1.to_string())]);
-        assert_eq!(injections_on(&store::load()), [true, false, true, true, true, false, false]);
+        assert_eq!(injections_on(&store::load()), [true, false, true, true, true, false, false, false]);
         let (diff, _, _) = plan(&[setting("full_names", true)], false).unwrap();
         assert_eq!(diff_lines(&diff), [(file.clone(), "- 停用省略 GPT- 前缀注入".to_string()), (file, INJECTIONS[1].on.1.to_string())]);
-        assert_eq!(injections_on(&store::load()), [true, true, true, true, false, false, false]);
+        assert_eq!(injections_on(&store::load()), [true, true, true, true, false, false, false, false]);
         // Smoother scrolling goes with either name patch.
         let (diff, _, _) = plan(&[setting("smooth_scroll", true)], false).unwrap();
         assert_eq!(diff_lines(&diff), [("AgentPlus · Codex 界面注入".to_string(), INJECTIONS[5].on.1.to_string())]);
-        assert_eq!(injections_on(&store::load()), [true, true, true, true, false, true, false]);
+        assert_eq!(injections_on(&store::load()), [true, true, true, true, false, true, false, false]);
         assert!(ui_patches().smooth_scroll);
-        // Quick start goes with everything else.
-        let (diff, _, _) = plan(&[setting("quick_start", true)], false).unwrap();
-        assert_eq!(diff_lines(&diff), [("AgentPlus · Codex 界面注入".to_string(), INJECTIONS[6].on.1.to_string())]);
-        assert_eq!(injections_on(&store::load()), [true, true, true, true, false, true, true]);
+        // Quick start and the local plugin directory go with everything else.
+        for (i, key) in [(6, "quick_start"), (7, "local_plugins")] {
+            let (diff, _, _) = plan(&[setting(key, true)], false).unwrap();
+            assert_eq!(diff_lines(&diff), [("AgentPlus · Codex 界面注入".to_string(), INJECTIONS[i].on.1.to_string())]);
+        }
+        assert_eq!(injections_on(&store::load()), [true, true, true, true, false, true, true, true]);
         let p = ui_patches();
-        assert!(p.quick_start && p.smooth_scroll);
+        assert!(p.quick_start && p.local_plugins && p.smooth_scroll);
         // Turning one off leaves the other alone.
         assert!(plan(&[setting("short_names", false)], false).unwrap().0.groups.is_empty());
         assert!(ui_patches().full_names);

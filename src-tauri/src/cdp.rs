@@ -32,6 +32,9 @@
 //! - Quick start: Codex shows its loading screen until the Statsig SDK's first feature-flag
 //!   fetch from ab.chatgpt.com ends, which takes the SDK's full 30 s deadline when the
 //!   connection hangs (blocked rather than refused). We cut the deadline to 3 s.
+//! - Local plugin directory: since 26.1212 the plugins page lists the remote
+//!   `openai-curated-remote` marketplace, which only a ChatGPT sign-in gets, and hides the
+//!   local `openai-curated` copy behind a Statsig gate. We turn the gate off.
 //!
 //! The patches live in different bundles (app-initial, app-primary); every bundle is
 //! tried with every patch, and a patch is missing only when no bundle has it.
@@ -72,6 +75,7 @@ const BANNER_MARK: &str = "/*agentplus-banner*/";
 const SHORT_MARK: &str = "/*agentplus-short*/";
 const SMOOTH_MARK: &str = "/*agentplus-smooth*/";
 const QUICK_MARK: &str = "/*agentplus-quick*/";
+const PLUGINS_MARK: &str = "/*agentplus-plugins*/";
 const BUNDLE_HINTS: [&str; 2] = ["app-initial-", "app-primary-"];
 /// The first release with the chunked layout, for a window whose scripts don't tell yet.
 const CHUNKED_SINCE: [u32; 2] = [26, 1029];
@@ -94,6 +98,7 @@ pub struct Patches {
     pub short_names: bool,
     pub smooth_scroll: bool,
     pub quick_start: bool,
+    pub local_plugins: bool,
     /// The running Codex release (`[26, 928]` for 26.928.1915.0): picks the shape of a patch
     /// made for it (see `by_version`). None = unknown, every shape is tried, oldest first.
     pub version: Option<[u32; 2]>,
@@ -115,12 +120,12 @@ impl Patches {
         self.flags().contains(&true)
     }
 
-    fn flags(self) -> [bool; 7] {
-        [self.fast, self.full_names, self.quota, self.usage_banner, self.short_names, self.smooth_scroll, self.quick_start]
+    fn flags(self) -> [bool; 8] {
+        [self.fast, self.full_names, self.quota, self.usage_banner, self.short_names, self.smooth_scroll, self.quick_start, self.local_plugins]
     }
 
     /// Display names, in the order `patch_source` applies them.
-    fn names() -> [&'static str; 7] {
+    fn names() -> [&'static str; 8] {
         [
             "Fast",
             crate::i18n::l("Full model names", "完整模型名"),
@@ -129,6 +134,7 @@ impl Patches {
             crate::i18n::l("Drop the GPT- prefix", "省略 GPT- 前缀"),
             crate::i18n::l("Smoother scrolling", "滚动优化"),
             crate::i18n::l("Quick start when ChatGPT is unreachable", "连不上 ChatGPT 时快速启动"),
+            crate::i18n::l("Local plugin directory", "本地插件目录"),
         ]
     }
 
@@ -497,11 +503,28 @@ fn patch_quick(src: &str) -> Option<String> {
     replace_once(src, re, format!("${{1}}3e3{QUICK_MARK}}}"))
 }
 
+/// Since 26.1212 the plugin directory comes from the `openai-curated-remote` marketplace,
+/// which ChatGPT's servers fill only for a ChatGPT sign-in, while the `openai-curated` copy
+/// Codex keeps locally is filtered out whenever the Statsig gate `4218407052`
+/// (`curatedRemoteMarketplace`) is on. The gate is read as a hook, an atom and from a table
+/// of gate names, in several chunks:
+///   R=C.Z("4218407052")   let u="4218407052",d=…   curatedRemoteMarketplace:"4218407052"
+/// Renaming it everywhere to a gate that doesn't exist makes every read false, without
+/// touching any hook call, so the plugins page lists the local directory again.
+fn patch_plugins(src: &str) -> Option<String> {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    let re = cached(&RE, r#""4218407052"|`4218407052`"#);
+    match re.replace_all(src, format!("\"agentplus-off-4218407052\"{PLUGINS_MARK}").as_str()) {
+        Cow::Borrowed(_) => None,
+        Cow::Owned(s) => Some(s),
+    }
+}
+
 /// Applies the wanted patches that aren't in `src` yet. Returns the patched source
 /// (`None` when nothing changed) and the patches whose code couldn't be found.
 pub fn patch_source(src: &str, want: Patches) -> (Option<String>, Vec<&'static str>) {
     type Patch = (&'static str, fn(&str, Option<[u32; 2]>) -> Option<String>);
-    let patches: [Patch; 7] = [
+    let patches: [Patch; 8] = [
         (FAST_MARK, patch_fast),
         (NAMES_MARK, |s, _| patch_names(s)),
         (QUOTA_MARK, |s, _| patch_quota(s)),
@@ -509,6 +532,7 @@ pub fn patch_source(src: &str, want: Patches) -> (Option<String>, Vec<&'static s
         (SHORT_MARK, patch_short),
         (SMOOTH_MARK, |s, _| patch_smooth(s)),
         (QUICK_MARK, |s, _| patch_quick(s)),
+        (PLUGINS_MARK, |s, _| patch_plugins(s)),
     ];
     let mut out: Option<String> = None;
     let mut missing = vec![];
@@ -1270,14 +1294,14 @@ mod tests {
         assert!(e.downcast_ref::<PortTimeout>().is_some());
     }
 
-    const FAST: Patches = Patches { fast: true, full_names: false, quota: false, usage_banner: false, short_names: false, smooth_scroll: false, quick_start: false, version: None };
-    const NAMES: Patches = Patches { fast: false, full_names: true, quota: false, usage_banner: false, short_names: false, smooth_scroll: false, quick_start: false, version: None };
-    const QUOTA: Patches = Patches { fast: false, full_names: false, quota: true, usage_banner: false, short_names: false, smooth_scroll: false, quick_start: false, version: None };
-    const BANNER: Patches = Patches { fast: false, full_names: false, quota: false, usage_banner: true, short_names: false, smooth_scroll: false, quick_start: false, version: None };
-    const BOTH: Patches = Patches { fast: true, full_names: true, quota: false, usage_banner: false, short_names: false, smooth_scroll: false, quick_start: false, version: None };
-    const ALL: Patches = Patches { fast: true, full_names: true, quota: true, usage_banner: false, short_names: false, smooth_scroll: false, quick_start: false, version: None };
-    const SHORT: Patches = Patches { fast: false, full_names: false, quota: false, usage_banner: false, short_names: true, smooth_scroll: false, quick_start: false, version: None };
-    const SMOOTH: Patches = Patches { fast: false, full_names: false, quota: false, usage_banner: false, short_names: false, smooth_scroll: true, quick_start: false, version: None };
+    const FAST: Patches = Patches { fast: true, full_names: false, quota: false, usage_banner: false, short_names: false, smooth_scroll: false, quick_start: false, local_plugins: false, version: None };
+    const NAMES: Patches = Patches { fast: false, full_names: true, quota: false, usage_banner: false, short_names: false, smooth_scroll: false, quick_start: false, local_plugins: false, version: None };
+    const QUOTA: Patches = Patches { fast: false, full_names: false, quota: true, usage_banner: false, short_names: false, smooth_scroll: false, quick_start: false, local_plugins: false, version: None };
+    const BANNER: Patches = Patches { fast: false, full_names: false, quota: false, usage_banner: true, short_names: false, smooth_scroll: false, quick_start: false, local_plugins: false, version: None };
+    const BOTH: Patches = Patches { fast: true, full_names: true, quota: false, usage_banner: false, short_names: false, smooth_scroll: false, quick_start: false, local_plugins: false, version: None };
+    const ALL: Patches = Patches { fast: true, full_names: true, quota: true, usage_banner: false, short_names: false, smooth_scroll: false, quick_start: false, local_plugins: false, version: None };
+    const SHORT: Patches = Patches { fast: false, full_names: false, quota: false, usage_banner: false, short_names: true, smooth_scroll: false, quick_start: false, local_plugins: false, version: None };
+    const SMOOTH: Patches = Patches { fast: false, full_names: false, quota: false, usage_banner: false, short_names: false, smooth_scroll: true, quick_start: false, local_plugins: false, version: None };
     const GATE: &str = "let x=1;d=a&&!u&&c!=null&&c?.requirements?.featureRequirements?.fast_mode!==!1,f;";
     const STRIP: &str = "join(``);return t?r.replace(/^GPT-/iu,``):r}function Cpa(){";
     // Codex 26.917 app-primary bundle.
@@ -1573,6 +1597,29 @@ mod tests {
     }
 
     #[test]
+    fn turns_off_the_curated_remote_plugins_gate() {
+        let local = Patches { local_plugins: true, ..Patches::default() };
+        // The three ways 26.1215 reads the gate: a hook, an atom, and a table of gate names.
+        let src = "let O=v.J(a)&&w,R=C.Z(\"4218407052\"),P=p.t(e);\
+                   let u=\"4218407052\",d=r.i(a.u,(e,{get:t})=>t(o.J,u));\
+                   n={backgroundPaginated:\"2797990056\",curatedRemoteMarketplace:\"4218407052\"}";
+        let (out, missing) = patch_source(src, local);
+        let out = out.unwrap();
+        assert!(missing.is_empty());
+        assert!(!out.contains("\"4218407052\""));
+        assert!(out.contains("R=C.Z(\"agentplus-off-4218407052\"/*agentplus-plugins*/),P=p.t(e)"));
+        assert!(out.contains("let u=\"agentplus-off-4218407052\"/*agentplus-plugins*/,d="));
+        assert!(out.contains("curatedRemoteMarketplace:\"agentplus-off-4218407052\"/*agentplus-plugins*/}"));
+        // Other gates stay, and a second pass changes nothing.
+        assert!(out.contains("backgroundPaginated:\"2797990056\""));
+        assert_eq!(patch_source(&out, local), (None, vec![]));
+        // Template-literal spelling too; a chunk without the gate reports it missing.
+        let (out, _) = patch_source("R=C.Z(`4218407052`)", local);
+        assert_eq!(out.unwrap(), "R=C.Z(\"agentplus-off-4218407052\"/*agentplus-plugins*/)");
+        assert_eq!(patch_source("R=C.Z(\"1234\")", local).1, vec!["本地插件目录"]);
+    }
+
+    #[test]
     fn unblocks_send_on_rate_limit() {
         let (out, missing) = patch_source(BLOCK, QUOTA);
         let out = out.unwrap();
@@ -1730,7 +1777,9 @@ mod tests {
         // Full and short names are exclusive: check each set on its own.
         // CODEX_VERSION (e.g. 26.928.1915.0) picks the shapes as a restart would; unset tries all of them.
         let version = std::env::var("CODEX_VERSION").ok().as_deref().and_then(codex_version);
-        let all = Patches { fast: true, full_names: true, quota: true, usage_banner: true, short_names: false, smooth_scroll: true, quick_start: true, version };
+        // The curated-remote gate the local plugin directory turns off came with 26.1212.
+        let plugins_gate = version.is_none_or(|v| v >= [26, 1212]);
+        let all = Patches { fast: true, full_names: true, quota: true, usage_banner: true, short_names: false, smooth_scroll: true, quick_start: true, local_plugins: plugins_gate, version };
         let short = Patches { short_names: true, version, ..Patches::default() };
         // The chunked layout (26.1029+) has its chunks in `async/` too, and every one is
         // patched, as on a restart.
@@ -1756,7 +1805,7 @@ mod tests {
                     if want.smooth_scroll && !here.smooth_scroll {
                         miss.push(Patches::names()[5]);
                     }
-                    for mark in [FAST_MARK, NAMES_MARK, QUOTA_MARK, BANNER_MARK, SHORT_MARK, QUICK_MARK] {
+                    for mark in [FAST_MARK, NAMES_MARK, QUOTA_MARK, BANNER_MARK, SHORT_MARK, QUICK_MARK, PLUGINS_MARK] {
                         let n = patched.as_deref().map_or(0, |p| p.matches(mark).count());
                         if n > 0 {
                             landed.push((format!("{}: {n}", path.file_name().unwrap().to_string_lossy()), mark));
