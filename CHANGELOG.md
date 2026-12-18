@@ -2,6 +2,20 @@
 
 Each version gets one section headed `## <version>`. On release, the text of that section becomes the GitHub release notes and is shown in AgentPlus's in-app update prompt, so it is written in both English and Chinese.
 
+## 0.6.8
+
+- 归因测试新增 Dubias 指纹库，可选只测 ModelTrace、只测 Dubias 或两个都测；Dubias 指纹库点一下即从 GitHub 下载最新版，覆盖 GPT-6.3 Astra 等新模型。右键菜单里的归因测试入口始终显示，下载后仍不支持的模型会给出提示
+- 修复 Codex 26.1212 起「滚动优化」失效：现在会去掉复选框、单选、菜单项等控件的合成层；开着「减少动态效果」时，还会停掉加载占位块和提示点的闪烁
+- 新增 Codex 注入「连不上 ChatGPT 时快速启动」：ab.chatgpt.com 被墙时，Codex 启动不再在加载画面卡 30 秒
+- 新增 Codex 注入「显示本地插件目录」：从 26.1212 起，用自定义供应商时插件页只剩已安装的插件；开启后会重新列出 Codex 本地保存的官方插件目录
+- 支持必须安装的更新：发布时可指定最低版本，低于它的安装会弹出「需要更新」提示，即使关闭了启动时检查更新
+
+- The attribution test adds the Dubias fingerprint bank: test with ModelTrace, Dubias or both. One click downloads the latest Dubias bank from GitHub, which covers newer models such as GPT-6.3 Astra. The attribution entry in the context menu is always shown, and a model still unsupported after the download gets a notice
+- Fixes "Smoother scrolling" for Codex 26.1212 and later: it now drops the compositor layers of checkboxes, radios, menu items and other controls, and with Reduce motion on it also stops the pulsing loading placeholders and dots
+- New Codex injection "Quick start when ChatGPT is unreachable": where ab.chatgpt.com is blocked, Codex no longer sits on its loading screen for 30 seconds at startup
+- New Codex injection "Show the local plugin directory": since 26.1212 the plugins page shows only installed plugins with custom providers; turning it on lists the official plugin directory Codex keeps locally again
+- Required updates: a release can set a minimum version, and installs older than it get a blocking "Update required" prompt, even with "Check for updates at startup" off
+
 ## 0.6.7
 
 - 修复 Codex 26.1212 起注入界面补丁时提示「没找到：Fast」：Fast 选项重新可以注入显示；同时修复该版本下「模型名省略 GPT- 前缀」会让界面代码出错的问题
