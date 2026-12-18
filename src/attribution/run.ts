@@ -1,9 +1,9 @@
 // One attribution run: N independent challenges (N = the runs picked, never topped up or
 // retried), each sent once through `sample`, then the valid answers scored together.
 import type { AttributionLive, AttributionSample } from "../api";
-import type { Bank } from "./bank";
-import { type Challenge, generateChallenges } from "./challenge";
-import { type Analysis, analyzeOutputs, minimumNumbers, parseNumbers } from "./core";
+import type { Challenge } from "./challenge";
+import { minimumNumbers, parseNumbers } from "./core";
+import type { Engine, EngineAnalysis } from "./engines";
 
 export const RUN_CHOICES = [1, 2, 3] as const;
 export type Runs = (typeof RUN_CHOICES)[number];
@@ -41,7 +41,7 @@ export interface RunReport {
   valid: number;
   cancelled: boolean;
   /** Null when no answer counts: no score is made up then. */
-  analysis: Analysis | null;
+  analysis: EngineAnalysis | null;
 }
 
 /** Stops a run: the sample on its way is no longer waited for, later ones aren't sent, and
@@ -64,7 +64,8 @@ export class CancelToken {
 
 export interface RunOptions {
   runs: Runs;
-  bank: Bank;
+  /** The bank to score against; it also writes the challenges. */
+  engine: Engine;
   /** Sends one challenge, reporting its answer to `live` as it streams in; the backend reports
    *  failures in the result, a rejection is an error too. */
   sample: (c: Challenge, live: (e: AttributionLive) => void) => Promise<AttributionSample>;
@@ -78,7 +79,7 @@ export interface RunOptions {
   errorText?: (e: unknown) => string;
 }
 
-function report(requested: number, rows: SampleRow[], cancelled: boolean, analysis: Analysis | null): RunReport {
+function report(requested: number, rows: SampleRow[], cancelled: boolean, analysis: EngineAnalysis | null): RunReport {
   return {
     requested,
     rows: rows.map((r) => ({ ...r })),
@@ -91,7 +92,7 @@ function report(requested: number, rows: SampleRow[], cancelled: boolean, analys
 }
 
 export async function runAttribution(o: RunOptions): Promise<RunReport> {
-  const challenges = o.challenges ?? generateChallenges(o.runs);
+  const challenges = o.challenges ?? o.engine.generate(o.runs);
   const rows: SampleRow[] = challenges.map((c, i) => ({
     index: i + 1, expectedCount: c.expectedCount, status: "pending", kind: null, error: null, httpStatus: null,
     requests: 0, ms: 0, parsedNumbers: null, minimumNumbers: minimumNumbers(c.expectedCount),
@@ -140,8 +141,7 @@ export async function runAttribution(o: RunOptions): Promise<RunReport> {
     emit();
   }
   for (const row of rows) if (row.status === "pending" || row.status === "running") row.status = "skipped";
-  // Each answer is scored on its own inside `analyzeOutputs`, which counts exactly the
-  // answers marked valid above (same parser, same minimum).
-  const analysis = outputs.length ? analyzeOutputs(outputs, o.bank) : null;
+  // Both banks count exactly the answers marked valid above (same parser, same minimum).
+  const analysis = outputs.length ? o.engine.analyze(outputs) : null;
   return report(challenges.length, rows, o.token.cancelled, analysis);
 }

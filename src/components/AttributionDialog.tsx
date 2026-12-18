@@ -1,10 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { type AttributionLive, type AttributionTarget, api } from "../api";
-import { BANK_SOURCE, type Bank, type Match } from "../attribution/bank";
+import { type AttributionBankProgress, type AttributionLive, type AttributionTarget, api } from "../api";
+import { BANK_SOURCE, type Bank, type Match, loadBank, matchCandidate } from "../attribution/bank";
 import { AttributionError } from "../attribution/core";
-import { type HistoryEntry, type ResultSummary, historyEntry, outcome, parseHistory, summarize } from "../attribution/history";
+import { DUBIAS_SOURCE, type DubiasData, loadDubias, matchDubias } from "../attribution/dubias";
+import { ENGINE_NAMES, type Engine, type EngineId, modelTraceEngine } from "../attribution/engines";
+import { type HistoryEntry, type ResultSummary, engineOf, historyEntry, outcome, parseHistory, summarize } from "../attribution/history";
 import { CancelToken, RUN_CHOICES, type RunReport, type Runs, type SampleRow, runAttribution } from "../attribution/run";
 import license from "../attribution/LICENSE-ModelTrace.txt?raw";
+import dubiasLicense from "../attribution/dubias/LICENSE-dubias.txt?raw";
 import { API_LABEL } from "../draft";
 import { locale, t, tn, useLang } from "../i18n";
 import { scrub } from "../privacy";
@@ -20,8 +23,6 @@ interface Props {
   provider: string;
   /** The model id as the row lists it: what the requests send. */
   model: string;
-  match: Match;
-  bank: Bank;
   /** Provider names by id, for display. */
   names: Record<string, string>;
   /** Whether a provider has changes not applied yet (the test only uses the saved config). */
@@ -29,10 +30,17 @@ interface Props {
   onClose: () => void;
 }
 
+/** Which banks a test scores against. */
+type Mode = EngineId | "both";
+const MODES: readonly Mode[] = ["modeltrace", "dubias", "both"];
+const enginesOf = (m: Mode): EngineId[] => (m === "both" ? ["modeltrace", "dubias"] : [m]);
+
 const fmt = (p: number) => p.toLocaleString(locale(), { style: "percent", minimumFractionDigits: 1, maximumFractionDigits: 1 });
-/** A probability as a percentage; a tiny one shows as "<0.1%" rather than a flat 0. */
-const pct = (p: number) => (p > 0 && p < 0.0005 ? t("attributionDialog.below", { value: fmt(0.001) }) : fmt(p));
+/** A probability as a percentage; a tiny one shows as "<0.1%" rather than a flat 0, none as a dash. */
+const pct = (p: number | null) => (p === null ? "—" : p > 0 && p < 0.0005 ? t("attributionDialog.below", { value: fmt(0.001) }) : fmt(p));
 const secs = (ms: number) => (ms / 1000).toLocaleString(locale(), { maximumFractionDigits: 1 });
+const mb = (bytes: number) => (bytes / (1 << 20)).toLocaleString(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const day = (iso: string) => (iso ? new Date(iso).toLocaleDateString(locale()) : "");
 const apiLabel = (api: string) => API_LABEL[api as keyof typeof API_LABEL];
 
 function errorOf(e: unknown): string {
@@ -81,15 +89,33 @@ function appendLog(logs: LogSample[], index: number, e: AttributionLive): LogSam
 
 type View = "test" | "history";
 
-/** Sends N fingerprint challenges to one model of one provider and shows how its answers match the bank. */
-export function AttributionDialog({ agent, provider, model, match, bank, names, pending, onClose }: Props) {
+/** The Dubias bank: loading (undefined), not downloaded (null), loaded, or unreadable. */
+export type DubiasState = DubiasData | null | undefined | { error: string };
+const dubiasData = (d: DubiasState): DubiasData | null => (d && !("error" in d) ? d : null);
+
+/**
+ * Sends N fingerprint challenges to one model of one provider and shows how its answers match
+ * a fingerprint bank: ModelTrace's (built in), Dubias's (downloaded from GitHub), or both.
+ */
+export function AttributionDialog({ agent, provider, model, names, pending, onClose }: Props) {
   const lang = useLang();
   const [view, setView] = useState<View>("test");
   const [target, setTarget] = useState<AttributionTarget | null>(null);
   const [targetError, setTargetError] = useState<string | null>(null);
+  const [mt, setMt] = useState<Bank | { error: string } | null>(null);
+  const [dubias, setDubias] = useState<DubiasState>(undefined);
+  const [download, setDownload] = useState<{ progress: AttributionBankProgress | null } | null>(null);
+  const [downloadNote, setDownloadNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const [mode, setMode] = useState<Mode>("modeltrace");
+  /** The user chose a mode: it is no longer picked for them. */
+  const picked = useRef(false);
   const [runs, setRuns] = useState<Runs>(3);
-  const [report, setReport] = useState<RunReport | null>(null);
-  const [logs, setLogs] = useState<LogSample[]>([]);
+  const [reports, setReports] = useState<Partial<Record<EngineId, RunReport>>>({});
+  const [logs, setLogs] = useState<Partial<Record<EngineId, LogSample[]>>>({});
+  /** The bank whose samples are on their way. */
+  const [runningEngine, setRunningEngine] = useState<EngineId | null>(null);
+  /** What each report was compared as (fixed at the start of the run). */
+  const [ranAs, setRanAs] = useState<Partial<Record<EngineId, string>>>({});
   const [runError, setRunError] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
   const [history, setHistory] = useState<HistoryEntry[] | null>(null);
@@ -111,6 +137,8 @@ export function AttributionDialog({ agent, provider, model, match, bank, names, 
 
   useEffect(() => {
     let alive = true;
+    loadBank().then((b) => { if (alive) setMt(b); }).catch((e) => { if (alive) setMt({ error: errorOf(e) }); });
+    loadDubias().then((d) => { if (alive) setDubias(d); }).catch((e) => { if (alive) setDubias({ error: errorOf(e) }); });
     api.attributionHistory()
       .then((l) => { if (alive) setHistory(parseHistory(l)); })
       .catch((e) => { if (alive) setHistoryError(errText(e)); });
@@ -120,75 +148,140 @@ export function AttributionDialog({ agent, provider, model, match, bank, names, 
   // Closing (or a new target, which mounts a new dialog) stops the run.
   useEffect(() => () => { run.current?.cancel(); run.current = null; }, []);
 
+  const mtBank = mt && !("error" in mt) ? mt : null;
+  const db = dubiasData(dubias);
+  const matches: Record<EngineId, Match | null> = {
+    modeltrace: mtBank && matchCandidate(model, mtBank.models),
+    dubias: db && matchDubias(model, db.models),
+  };
+  const loaded = mt !== null && dubias !== undefined;
+
+  // Until the user picks one: the built-in bank when it covers the model, else Dubias's when it does.
+  useEffect(() => {
+    if (!loaded || picked.current) return;
+    setMode(matches.modeltrace ? "modeltrace" : matches.dubias ? "dubias" : "modeltrace");
+  }, [loaded, matches.modeltrace?.candidate, matches.dubias?.candidate]);
+
+  const used = enginesOf(mode);
   const unapplied = !!target && pending(target.provider);
   const blocked = target?.blocked?.message ?? (unapplied ? t("attributionDialog.pendingChanges") : null);
-  const canStart = !!target && !blocked && !running;
+  const bankBlock = bankProblem(used, mt, dubias, matches, model);
+  const canStart = !!target && !blocked && !bankBlock && loaded && !running && !download;
 
   /** Keeps a finished run in the history (one that sent nothing isn't a result). */
-  const keep = (t0: AttributionTarget, r: RunReport) => {
+  const keep = (id: EngineId, t0: AttributionTarget, candidate: string, bank: string, r: RunReport) => {
     if (r.requests === 0) return;
-    api.attributionHistoryAdd(historyEntry(t0, names[t0.provider] ?? null, match.candidate, r, BANK_SOURCE.commit))
+    api.attributionHistoryAdd(historyEntry(id, t0, names[t0.provider] ?? null, candidate, r, bank))
       .then((l) => { setHistory(parseHistory(l)); setHistoryError(null); })
       .catch((e) => setHistoryError(errText(e)));
   };
 
-  const start = () => {
+  const start = async () => {
     if (!target || !canStart || active.current) return;
+    const plan: { id: EngineId; engine: Engine; candidate: string; bank: string }[] = [];
+    for (const id of used) {
+      const match = matches[id];
+      if (!match) return;
+      if (id === "modeltrace" && mtBank) plan.push({ id, engine: modelTraceEngine(mtBank), candidate: match.candidate, bank: BANK_SOURCE.commit });
+      if (id === "dubias" && db) plan.push({ id, engine: db.engine, candidate: match.candidate, bank: db.info.commit });
+    }
     active.current = true;
     const token = new CancelToken();
     run.current = token;
     setView("test");
     setRunning(true);
-    setReport(null);
-    setLogs([]);
+    setReports({});
+    setLogs({});
     setRunError(null);
+    setRanAs(Object.fromEntries(plan.map((p) => [p.id, p.candidate])));
     const t0 = target;
-    runAttribution({
-      runs, bank, token,
-      sample: (c, live) => api.attributionSample(agent, provider, model, c.prompt, t0.fp, live),
-      onUpdate: (r) => { if (run.current === token) setReport(r); },
-      onLive: (i, e) => { if (run.current === token) setLogs((l) => appendLog(l, i, e)); },
-      errorText: errText,
-    })
-      .then((r) => {
+    try {
+      for (const p of plan) {
+        if (token.cancelled) break;
+        setRunningEngine(p.id);
+        const r = await runAttribution({
+          runs, engine: p.engine, token,
+          sample: (c, live) => api.attributionSample(agent, provider, model, c.prompt, t0.fp, live),
+          onUpdate: (u) => { if (run.current === token) setReports((x) => ({ ...x, [p.id]: u })); },
+          onLive: (i, e) => { if (run.current === token) setLogs((l) => ({ ...l, [p.id]: appendLog(l[p.id] ?? [], i, e) })); },
+          errorText: errText,
+        });
         if (run.current !== token) return;
-        setReport(r);
-        keep(t0, r);
-      })
-      .catch((e) => { if (run.current === token) setRunError(errorOf(e)); })
-      .finally(() => {
-        if (run.current !== token) return;
+        setReports((x) => ({ ...x, [p.id]: r }));
+        keep(p.id, t0, p.candidate, p.bank, r);
+      }
+    } catch (e) {
+      if (run.current === token) setRunError(errorOf(e));
+    } finally {
+      if (run.current === token) {
         active.current = false;
         setRunning(false);
-      });
+        setRunningEngine(null);
+      }
+    }
   };
   const cancel = () => run.current?.cancel();
 
-  const current = report?.rows.find((r) => r.status === "running");
-  const done = !!report && !report.rows.some((r) => r.status === "running" || r.status === "pending");
+  const fetchDubias = () => {
+    if (download || running) return;
+    setDownload({ progress: null });
+    setDownloadNote(null);
+    api.attributionBankDownload((p) => setDownload({ progress: p }))
+      .then(async (o) => {
+        setDubias(await loadDubias(true));
+        setDownloadNote({
+          ok: true,
+          text: o.updated
+            ? t("attributionDialog.dlUpdated", { commit: o.info.commit.slice(0, 7), date: day(o.info.committedAt) })
+            : t("attributionDialog.dlUpToDate", { commit: o.info.commit.slice(0, 7) }),
+        });
+      })
+      .catch((e) => setDownloadNote({ ok: false, text: t("attributionDialog.dlFailed", { err: errorOf(e) }) }))
+      .finally(() => setDownload(null));
+  };
+
+  const shownReports = used.filter((id) => reports[id]);
+  const current = runningEngine ? reports[runningEngine]?.rows.find((r) => r.status === "running") : undefined;
   const foot = (
     <>
       <span className="grow tiny muted">
-        {running && current && <><span className="spin" aria-hidden="true">↻</span> {t("attributionDialog.running", { i: current.index, n: report!.requested })}</>}
+        {running && current && runningEngine && (
+          <><span className="spin" aria-hidden="true">↻</span>{" "}
+            {used.length > 1
+              ? t("attributionDialog.runningEngine", { engine: ENGINE_NAMES[runningEngine], i: current.index, n: reports[runningEngine]!.requested })
+              : t("attributionDialog.running", { i: current.index, n: reports[runningEngine]!.requested })}
+          </>
+        )}
       </span>
       {running && <button className="btn" onClick={cancel}>{t("common.cancel")}</button>}
       <button className="btn" onClick={onClose}>{t("common.close")}</button>
-      <button className="btn primary" disabled={!canStart} onClick={start}>{report ? t("attributionDialog.again") : t("attributionDialog.start")}</button>
+      <button className="btn primary" disabled={!canStart} onClick={() => { start(); }}>{shownReports.length ? t("attributionDialog.again") : t("attributionDialog.start")}</button>
     </>
   );
 
   return (
     // Once a run has started, a stray click on the backdrop must not cancel it or drop its result.
     <Modal label={t("attributionDialog.title")} title={t("attributionDialog.title")} onClose={onClose} wide foot={foot}
-      dirty={running || !!report || !!runError}>
+      dirty={running || !!download || shownReports.length > 0 || !!runError}>
       <Seg value={view} label={t("attributionDialog.title")} onChange={setView} options={[
         { value: "test", label: t("attributionDialog.viewTest") },
         { value: "history", label: history?.length ? t("attributionDialog.viewHistoryCount", { n: history.length }) : t("attributionDialog.viewHistory") },
       ]} />
       {view === "test" ? (
         <>
-          <TargetView target={target} error={targetError} provider={provider} model={model} match={match} bank={bank} names={names} />
+          <TargetView target={target} error={targetError} provider={provider} model={model} names={names} />
           {blocked && <div className="ptest-res bad"><span>{scrub(blocked)}</span></div>}
+
+          <div className="attr-runs">
+            <span className="small">{t("attributionDialog.bank")}</span>
+            <Seg className="sm" value={mode} label={t("attributionDialog.bank")} onChange={(v) => { if (!running) { picked.current = true; setMode(v); } }}
+              options={MODES.map((m) => ({ value: m, label: m === "both" ? t("attributionDialog.modeBoth") : ENGINE_NAMES[m], disabled: running }))} />
+          </div>
+          <BanksView mt={mt} dubias={dubias} matches={matches} used={used} download={download} note={downloadNote}
+            busy={running} onDownload={fetchDubias} />
+          {bankBlock && loaded && (
+            <div className="ptest-res attr-warn">{bankBlock.map((line, i) => (i ? <span key={i} className="tiny">{line}</span> : <strong key={i}>{line}</strong>))}</div>
+          )}
 
           <div className="attr-runs">
             <span className="small">{t("attributionDialog.samples")}</span>
@@ -196,18 +289,32 @@ export function AttributionDialog({ agent, provider, model, match, bank, names, 
               options={RUN_CHOICES.map((n) => ({ value: n, label: String(n), disabled: running }))} />
             <span className="tiny muted hint grow">{t("attributionDialog.samplesHint")}</span>
           </div>
-          <div className="attr-cost tiny">{tn("attributionDialog.cost", runs)}</div>
+          {used.includes("dubias") && runs < 3 && <div className="tiny muted">{t("attributionDialog.partialHint")}</div>}
+          <div className="attr-cost tiny">{tn("attributionDialog.cost", runs * used.length)}</div>
 
-          {report && <LiveLog logs={logs} rows={report.rows} />}
-          {report && <SummaryView s={summarize(report, match.candidate)} candidate={match.candidate} done={done} />}
+          {shownReports.map((id) => {
+            const r = reports[id]!;
+            const candidate = ranAs[id] ?? "";
+            const done = !r.rows.some((x) => x.status === "running" || x.status === "pending");
+            return (
+              <div key={id} className="stack8">
+                {used.length > 1 && <div className="attr-engine">{ENGINE_NAMES[id]}</div>}
+                <LiveLog logs={logs[id] ?? []} rows={r.rows} />
+                <SummaryView s={summarize(r, candidate)} engine={id} candidate={candidate} done={done} />
+              </div>
+            );
+          })}
           {runError && <div className="ptest-res bad"><strong>{t("attributionDialog.statusFailed")}</strong><span>{scrub(runError)}</span></div>}
-          {historyError && done && <div className="tiny warn-text">{t("attributionDialog.historySaveFailed", { err: scrub(historyError) })}</div>}
+          {historyError && !running && shownReports.length > 0 && <div className="tiny warn-text">{t("attributionDialog.historySaveFailed", { err: scrub(historyError) })}</div>}
 
           <details className="attr-source tiny muted">
             <summary>{t("attributionDialog.sourceLicense")}</summary>
-            <p>{t("attributionDialog.source", { commit: BANK_SOURCE.commit.slice(0, 7), n: bank.models.length })}</p>
+            <p>{t("attributionDialog.source", { commit: BANK_SOURCE.commit.slice(0, 7), n: mtBank?.models.length ?? 0 })}</p>
             <p className="mono">{BANK_SOURCE.repository} @ {BANK_SOURCE.commit}</p>
             <pre className="attr-license">{license}</pre>
+            <p>{t("attributionDialog.sourceDubias", { commit: DUBIAS_SOURCE.commit.slice(0, 7) })}</p>
+            <p className="mono">{DUBIAS_SOURCE.repository} @ {DUBIAS_SOURCE.commit}</p>
+            <pre className="attr-license">{dubiasLicense}</pre>
           </details>
         </>
       ) : (
@@ -216,6 +323,32 @@ export function AttributionDialog({ agent, provider, model, match, bank, names, 
       )}
     </Modal>
   );
+}
+
+/**
+ * Why the chosen banks can't test this model (first line the problem, then what to do), or
+ * null when they can. Null too while a bank is still loading.
+ */
+export function bankProblem(used: EngineId[], mt: Bank | { error: string } | null, dubias: DubiasState, matches: Record<EngineId, Match | null>, model: string): string[] | null {
+  const db = dubiasData(dubias);
+  for (const id of used) {
+    if (id === "modeltrace") {
+      if (!mt) return null;
+      if ("error" in mt) return [mt.error];
+      if (matches.modeltrace) continue;
+      const hint = dubias === null ? t("attributionDialog.hintDownload")
+        : matches.dubias ? t("attributionDialog.hintUseDubias")
+        : db ? t("attributionDialog.hintUpdate") : null;
+      return [t("attributionDialog.unsupportedModelTrace", { model }), ...(hint ? [hint] : [])];
+    }
+    if (dubias === undefined) return null;
+    if (dubias && "error" in dubias) return [dubias.error, t("attributionDialog.hintRedownload")];
+    if (!db) return [t("attributionDialog.notDownloadedBlock"), t("attributionDialog.hintDownload")];
+    if (matches.dubias) continue;
+    const hint = matches.modeltrace ? t("attributionDialog.hintUseModelTrace") : t("attributionDialog.hintUpdate");
+    return [t("attributionDialog.unsupportedDubias", { model }), hint];
+  }
+  return null;
 }
 
 /** What the model sends back, as it streams in; reasoning is shown dimmed and never scored. */
@@ -255,12 +388,11 @@ function LiveLog({ logs, rows }: { logs: LogSample[]; rows: SampleRow[] }) {
   );
 }
 
-function TargetView({ target, error, provider, model, match, bank, names }: {
-  target: AttributionTarget | null; error: string | null; provider: string; model: string; match: Match; bank: Bank; names: Record<string, string>;
+function TargetView({ target, error, provider, model, names }: {
+  target: AttributionTarget | null; error: string | null; provider: string; model: string; names: Record<string, string>;
 }) {
   const shown = target?.provider ?? (provider === "*" ? null : provider);
   const g = target?.gateway;
-  const candidate = bank.models.find((m) => m.id === match.candidate);
   return (
     <div className="kv">
       <div className="kv-row">
@@ -297,13 +429,71 @@ function TargetView({ target, error, provider, model, match, bank, names }: {
         <span className="tiny muted">{t("attributionDialog.requestModel")}</span>
         <span className="mono tiny">{model}</span>
       </div>
-      <div className="kv-row">
-        <span className="tiny muted">{t("attributionDialog.comparedAs")}</span>
-        <span className="attr-lines">
-          <span className="mono tiny">{candidate?.display_name ?? match.candidate}</span>
-          {match.via === "alias" && <span className="tiny muted">{t("attributionDialog.viaAlias", { id: match.candidate })}</span>}
-          {match.via === "prefix" && <span className="tiny muted">{t("attributionDialog.viaPrefix", { id: match.candidate })}</span>}
-          <span className="tiny muted">{tn("attributionDialog.wholeBank", bank.models.length)}</span>
+    </div>
+  );
+}
+
+/** How the model is compared in a bank, or that it isn't there. */
+function MatchLine({ match, displayName }: { match: Match | null; displayName?: string }) {
+  if (!match) return <span className="tiny warn-text">{t("attributionDialog.notInBank")}</span>;
+  return (
+    <span className="tiny">
+      {t("attributionDialog.comparedAsModel", { model: displayName ?? match.candidate })}
+      {match.via === "alias" && <span className="muted"> · {t("attributionDialog.viaAlias", { id: match.candidate })}</span>}
+      {match.via === "prefix" && <span className="muted"> · {t("attributionDialog.viaPrefix", { id: match.candidate })}</span>}
+      {match.via === "normalized" && <span className="muted"> · {t("attributionDialog.viaNormalized", { id: match.candidate })}</span>}
+    </span>
+  );
+}
+
+/** The two banks: where each comes from, how this model is compared in it; Dubias's download. */
+function BanksView({ mt, dubias, matches, used, download, note, busy, onDownload }: {
+  mt: Bank | { error: string } | null; dubias: DubiasState; matches: Record<EngineId, Match | null>; used: EngineId[];
+  download: { progress: AttributionBankProgress | null } | null; note: { ok: boolean; text: string } | null; busy: boolean; onDownload: () => void;
+}) {
+  const db = dubiasData(dubias);
+  const mtBank = mt && !("error" in mt) ? mt : null;
+  const p = download?.progress;
+  const progress = !download ? null
+    : !p || p.step === "check" ? t("attributionDialog.dlChecking")
+    : p.total ? t("attributionDialog.dlFile", { file: p.step === "bank" ? "unified_bank.json" : "shared_detector.bin", done: mb(p.received), total: mb(p.total) })
+    : t("attributionDialog.dlFileNoTotal", { file: p.step === "bank" ? "unified_bank.json" : "shared_detector.bin", done: mb(p.received) });
+  return (
+    <div className="kv">
+      <div className={`kv-row${used.includes("modeltrace") ? "" : " attr-off"}`}>
+        <span className="tiny muted">ModelTrace</span>
+        <span className="attr-lines minw0">
+          {!mt ? <span className="tiny muted">{t("common.reading")}</span>
+            : "error" in mt ? <span className="tiny warn-text">{mt.error}</span>
+            : (
+              <>
+                <span className="tiny muted">{tn("attributionDialog.builtIn", mtBank!.models.length, { commit: BANK_SOURCE.commit.slice(0, 7) })}</span>
+                <MatchLine match={matches.modeltrace} displayName={mtBank!.models.find((m) => m.id === matches.modeltrace?.candidate)?.display_name} />
+              </>
+            )}
+        </span>
+      </div>
+      <div className={`kv-row${used.includes("dubias") ? "" : " attr-off"}`}>
+        <span className="tiny muted">Dubias</span>
+        <span className="attr-lines minw0">
+          {dubias === undefined ? <span className="tiny muted">{t("common.reading")}</span> : (
+            <>
+              <span className="attr-bankline">
+                <span className="tiny muted">
+                  {db ? tn("attributionDialog.downloaded", db.models.length, { commit: db.info.commit.slice(0, 7), date: day(db.info.committedAt) })
+                    : dubias && "error" in dubias ? <span className="warn-text">{dubias.error}</span>
+                    : t("attributionDialog.notDownloaded")}
+                </span>
+                <button className="btn xs" disabled={!!download || busy} onClick={onDownload}>
+                  <Icon.download size={12} />{db ? t("attributionDialog.checkUpdate") : t("attributionDialog.download")}
+                </button>
+                {!db && !download && <span className="tiny muted">{t("attributionDialog.downloadSize")}</span>}
+              </span>
+              {progress && <span className="tiny muted"><span className="spin" aria-hidden="true">↻</span> {progress}</span>}
+              {note && <span className={`tiny${note.ok ? " muted" : " warn-text"}`}>{scrub(note.text)}</span>}
+              {db && <MatchLine match={matches.dubias} displayName={db.models.find((m) => m.id === matches.dubias?.candidate)?.display_name} />}
+            </>
+          )}
         </span>
       </div>
     </div>
@@ -322,10 +512,11 @@ function statusLine(s: ResultSummary): { tone: "good" | "attr-warn" | "bad"; tex
 }
 
 /** A run's result: live while it runs, or as kept in the history. */
-function SummaryView({ s, candidate, done }: { s: ResultSummary; candidate: string; done: boolean }) {
+function SummaryView({ s, engine, candidate, done }: { s: ResultSummary; engine: EngineId; candidate: string; done: boolean }) {
   const sc = s.scores;
   const status = done ? statusLine(s) : null;
   const best = sc?.top[0];
+  const verdict = sc?.verdict ?? "scored";
   return (
     <div className="stack6">
       {status && (
@@ -333,6 +524,17 @@ function SummaryView({ s, candidate, done }: { s: ResultSummary; candidate: stri
           <strong>{status.text}</strong>
           {s.cancelled && <span className="tiny">{t("attributionDialog.cancelledNote")}</span>}
           {!sc && <span className="tiny">{t("attributionDialog.errNoValid")}</span>}
+        </div>
+      )}
+      {sc && verdict === "notModel" && (
+        <div className="ptest-res attr-warn">
+          <strong>{t("attributionDialog.verdictNotModel")}</strong>
+          <span className="tiny">{t("attributionDialog.verdictNotModelNote")}</span>
+        </div>
+      )}
+      {sc && (verdict === "partial" || verdict === "uncalibrated") && (
+        <div className="ptest-res attr-warn">
+          <strong>{verdict === "partial" ? tn("attributionDialog.verdictPartial", s.valid) : t("attributionDialog.verdictUncalibrated")}</strong>
         </div>
       )}
       {sc && sc.own && best && (
@@ -356,16 +558,17 @@ function SummaryView({ s, candidate, done }: { s: ResultSummary; candidate: stri
               <div key={r.model} className={`attr-cand${r.model === candidate ? " self" : ""}`}>
                 <span className="tiny muted">{i + 1}</span>
                 <span className="mono tiny ellipsis">{r.displayName}</span>
-                <span className="attr-bar"><i style={{ width: `${Math.max(0, Math.min(1, r.probability)) * 100}%` }} /></span>
+                <span className="attr-bar"><i style={{ width: `${Math.max(0, Math.min(1, r.probability ?? 0)) * 100}%` }} /></span>
                 <span className="mono tiny attr-pct">{pct(r.probability)}</span>
               </div>
             ))}
           </div>
-          <div className="tiny muted">
-            {t("attributionDialog.families")}{" "}
-            {sc.families.map((f) => `${f.displayName} ${pct(f.probability)}`).join(t("common.listSep"))}
-            {sc.unknown !== undefined && <> · {t("attributionDialog.unknownSource", { value: pct(sc.unknown) })}</>}
-          </div>
+          {(sc.families.length > 0 || sc.unknown !== undefined) && (
+            <div className="tiny muted">
+              {sc.families.length > 0 && <>{t("attributionDialog.families")} {sc.families.map((f) => `${f.displayName} ${pct(f.probability)}`).join(t("common.listSep"))}</>}
+              {sc.unknown !== undefined && <> · {t("attributionDialog.unknownSource", { value: pct(sc.unknown) })}</>}
+            </div>
+          )}
         </>
       )}
       <div className="attr-rows">
@@ -375,7 +578,7 @@ function SummaryView({ s, candidate, done }: { s: ResultSummary; candidate: stri
         {t(s.requestsExact ? "attributionDialog.stats" : "attributionDialog.statsAtLeast", { requests: s.requests, valid: s.valid, n: s.requested })}
         {sc?.calibration && <> · {tn("attributionDialog.calibration", Number(sc.calibration.queries), { beta: sc.calibration.beta.toLocaleString(locale(), { maximumFractionDigits: 2 }) })}</>}
       </div>
-      {sc && <div className="tiny attr-disclaimer">{t("attributionDialog.disclaimer")}</div>}
+      {sc && <div className="tiny attr-disclaimer">{t(engine === "dubias" ? "attributionDialog.disclaimerDubias" : "attributionDialog.disclaimer")}</div>}
     </div>
   );
 }
@@ -470,6 +673,7 @@ function HistoryView({ entries, error, agent, model, names, onChange, onError }:
           const o = outcome(e);
           const best = e.scores?.top[0];
           const expanded = open === e.id;
+          const engine = engineOf(e);
           return (
             <div key={e.id} className={`attr-hist-item${expanded ? " open" : ""}`}>
               <div className="attr-hist-row" role="button" tabIndex={0} aria-expanded={expanded}
@@ -479,6 +683,7 @@ function HistoryView({ entries, error, agent, model, names, onChange, onError }:
                   {scope === "all" && <span className="mono">{e.model} · </span>}
                   {e.providerName ?? names[e.provider] ?? e.provider}
                 </span>
+                <span className="attr-badge engine">{ENGINE_NAMES[engine]}</span>
                 <span className={`attr-badge ${o}`}>{t(OUTCOME_KEY[o])}</span>
                 <span className="tiny attr-hist-own">{e.scores?.own ? pct(e.scores.own.probability) : "—"}</span>
                 <span className="tiny muted ellipsis minw0">{best ? t("attributionDialog.historyBest", { model: best.displayName, value: pct(best.probability) }) : ""}</span>
@@ -490,9 +695,9 @@ function HistoryView({ entries, error, agent, model, names, onChange, onError }:
                   <div className="tiny muted attr-lines">
                     <span className="mono">{apiLabel(e.api)} · {scrub(e.url)}</span>
                     {e.forward && <span>{t("attributionDialog.historyForward", { route: e.forward })}</span>}
-                    <span>{t("attributionDialog.historyCompared", { model: e.model, candidate: e.candidate, bank: e.bank.slice(0, 7) })}</span>
+                    <span>{t("attributionDialog.historyCompared", { model: e.model, candidate: e.candidate, engine: ENGINE_NAMES[engine], bank: e.bank.slice(0, 7) })}</span>
                   </div>
-                  <SummaryView s={e} candidate={e.candidate} done />
+                  <SummaryView s={e} engine={engine} candidate={e.candidate} done />
                 </div>
               )}
             </div>

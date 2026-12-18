@@ -127,7 +127,6 @@ const zh: typeof en = {
   copyModelId: "复制模型 ID",
   attributionTest: "归因测试…",
   attributionPending: "请先应用改动",
-  attributionBankError: "指纹库不可用",
   hideInPicker: "在选择器里隐藏",
   showInPicker: "在选择器里显示",
   setDefaultModel: "设为默认模型",

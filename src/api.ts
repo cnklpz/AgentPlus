@@ -741,6 +741,32 @@ export type AttributionLive =
   | { type: "text"; text: string }
   | { type: "reasoning"; text: string };
 
+/** The downloaded Dubias fingerprint bank. `bank` keeps the upstream field names, as the
+ *  copied scoring code reads them. */
+export interface AttributionBankInfo {
+  repository: string;
+  /** The commit the files come from, and when it was made (ISO 8601). */
+  commit: string;
+  committedAt: string;
+  /** Unix milliseconds. */
+  downloadedAt: number;
+  checkedAt: number;
+  bankBlob: string;
+  detectorBlob: string;
+  bank: {
+    schema: string;
+    built_at: string;
+    models: { id: string; display_name: string; family: string; family_name: string; response_count: number }[];
+  };
+}
+
+/** Download progress: bytes of the bank or detector as they arrive, out of `total` when known. */
+export interface AttributionBankProgress {
+  step: "check" | "bank" | "detector";
+  received: number;
+  total: number | null;
+}
+
 /** Result of looking for an agent in the current environment. */
 export interface AgentDetect {
   id: AgentId;
@@ -1324,6 +1350,16 @@ const real = {
   attributionHistoryAdd: (entry: object) => invoke<unknown[]>("attribution_history_add", { entry }),
   /** Deletes these results, or all with null. */
   attributionHistoryDelete: (ids: string[] | null) => invoke<unknown[]>("attribution_history_delete", { ids }),
+  /** The downloaded Dubias bank, or null before the first download. */
+  attributionBankInfo: () => invoke<AttributionBankInfo | null>("attribution_bank_info"),
+  /** The downloaded Dubias detector file. */
+  attributionBankDetector: () => invoke<ArrayBuffer>("attribution_bank_detector"),
+  /** Downloads Dubias's newest bank from GitHub; `updated` is false when the copy on disk already was it. */
+  attributionBankDownload: (onProgress?: (p: AttributionBankProgress) => void) => {
+    const ch = new Channel<AttributionBankProgress>();
+    if (onProgress) ch.onmessage = onProgress;
+    return invoke<{ info: AttributionBankInfo; updated: boolean }>("attribution_bank_download", { onProgress: ch });
+  },
   officialStatus: () => invoke<OfficialFetch>("codex_official_status"),
   officialStart: () => invoke<OfficialFetch>("codex_official_start"),
   officialFinish: () => invoke<FetchedModel[]>("codex_official_finish"),
@@ -2043,6 +2079,10 @@ const demo: typeof real = {
     demoAttrHistory = ids ? demoAttrHistory.filter((e) => !ids.includes((e as { id: string }).id)) : [];
     return demoAttrHistory;
   },
+  // The website demo has no backend to download with.
+  attributionBankInfo: async () => null,
+  attributionBankDetector: async () => new ArrayBuffer(0),
+  attributionBankDownload: async () => { await sleep(600); throw new Error(l("Downloading a fingerprint bank needs the app", "下载指纹库需要在应用里进行")); },
   testProvider: async (_a, _p, model) => {
     await sleep(700);
     return model.includes("bad")

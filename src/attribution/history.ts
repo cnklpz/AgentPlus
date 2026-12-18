@@ -2,10 +2,12 @@
 // attribution::history); they are built here from a finished run, and every entry read back
 // is checked: one that doesn't fit (another version, a damaged file) is left out.
 import type { AttributionTarget } from "../api";
-import { type RejectCode, candidateStanding } from "./core";
+import type { RejectCode } from "./core";
+import { ENGINE_IDS, type EngineId, type Verdict } from "./engines";
 import type { RunReport, SampleRow, SampleStatus } from "./run";
 
-export const HISTORY_VERSION = 1;
+/** 2 adds `engine` (and Dubias's results, whose probabilities can be null); 1 is ModelTrace only. */
+export const HISTORY_VERSION = 2;
 /** Candidates kept per result. */
 const TOP = 3;
 
@@ -19,15 +21,18 @@ export interface ResultSummary {
   rows: SampleRow[];
   /** Null when no answer counted. */
   scores: {
-    /** The tested model's own global probability and rank (not the winner's). */
-    own: { probability: number; rank: number } | null;
+    /** The tested model's own global probability and rank (not the winner's). The probability
+     *  is null when the bank gave a ranking only (Dubias with fewer than three valid answers). */
+    own: { probability: number | null; rank: number } | null;
     candidates: number;
-    top: { model: string; displayName: string; probability: number }[];
+    top: { model: string; displayName: string; probability: number | null }[];
     families: { family: string; displayName: string; probability: number }[];
     /** Probability of a source outside the bank (from bank v6 on). */
     unknown?: number;
-    /** Whether a candidate was named (from bank v6 on). */
+    /** Whether a candidate was named (ModelTrace, from bank v6 on). */
     decision?: { accepted: boolean; model: string | null; reason: RejectCode | null };
+    /** How the bank scored (from history v2; older entries are ModelTrace's, always scored). */
+    verdict?: Verdict;
     /** The softmax temperature used: only entries kept with the older bank have one. */
     calibration?: { queries: string; beta: number };
   } | null;
@@ -38,7 +43,9 @@ export interface HistoryEntry extends ResultSummary {
   id: string;
   /** Unix milliseconds, set by the backend. */
   at: number;
-  v: typeof HISTORY_VERSION;
+  v: 1 | typeof HISTORY_VERSION;
+  /** The bank scored against; absent from v1 entries, which are all ModelTrace's. */
+  engine?: EngineId;
   agent: string;
   /** The provider tested (for Codex's catalog, the one it was on). */
   provider: string;
@@ -51,15 +58,19 @@ export interface HistoryEntry extends ResultSummary {
   url: string;
   /** The gateway forward the requests went through. */
   forward: string | null;
-  /** Commit of the bank used. */
+  /** Commit of the bank used (ModelTrace's pinned one, or the Dubias commit downloaded). */
   bank: string;
 }
 
 export type Outcome = "complete" | "incomplete" | "cancelled" | "failed";
 
+/** The bank an entry was scored against. */
+export const engineOf = (e: Pick<HistoryEntry, "engine">): EngineId => e.engine ?? "modeltrace";
+
 export function summarize(r: RunReport, candidate: string): ResultSummary {
   const a = r.analysis;
-  const own = a ? candidateStanding(a, candidate) : null;
+  const at = a ? a.results.findIndex((x) => x.model === candidate) : -1;
+  const own = a && at >= 0 ? { result: a.results[at], rank: at + 1 } : null;
   return {
     requested: r.requested,
     requests: r.requests,
@@ -72,16 +83,18 @@ export function summarize(r: RunReport, candidate: string): ResultSummary {
       candidates: a.results.length,
       top: a.results.slice(0, TOP).map((x) => ({ model: x.model, displayName: x.displayName, probability: x.probability })),
       families: a.families.map((f) => ({ ...f })),
-      unknown: a.unknownProbability,
-      decision: { accepted: a.decision.accepted, model: a.decision.model, reason: a.decision.reason },
+      ...(a.unknown !== undefined ? { unknown: a.unknown } : {}),
+      ...(a.decision ? { decision: { ...a.decision } } : {}),
+      verdict: a.verdict,
     },
   };
 }
 
 /** The entry to keep for a run of `target` (the backend adds `id` and `at`). */
-export function historyEntry(target: AttributionTarget, providerName: string | null, candidate: string, r: RunReport, bank: string): Omit<HistoryEntry, "id" | "at"> {
+export function historyEntry(engine: EngineId, target: AttributionTarget, providerName: string | null, candidate: string, r: RunReport, bank: string): Omit<HistoryEntry, "id" | "at"> {
   return {
     v: HISTORY_VERSION,
+    engine,
     agent: target.agent,
     provider: target.provider,
     providerName,
@@ -112,31 +125,39 @@ const strOrNull = (v: unknown) => v === null || str(v);
 const numOrNull = (v: unknown) => v === null || num(v);
 const prob = (v: unknown) => num(v) && (v as number) >= 0 && (v as number) <= 1;
 const REJECT_CODES: readonly RejectCode[] = ["outsideLibrary", "rivalTooClose", "belowFloor"];
+const VERDICTS: readonly Verdict[] = ["scored", "partial", "uncalibrated", "notModel"];
 
 function isRow(v: unknown): boolean {
   return isObj(v) && num(v.index) && num(v.expectedCount) && STATUSES.includes(v.status as SampleStatus) && strOrNull(v.kind) && strOrNull(v.error)
     && numOrNull(v.httpStatus) && num(v.requests) && num(v.ms) && numOrNull(v.parsedNumbers) && num(v.minimumNumbers);
 }
 
-function isScores(v: unknown): boolean {
+/** `ranked`: probabilities may be null (Dubias's ranking-only results). */
+function isScores(v: unknown, ranked: boolean): boolean {
   if (v === null) return true;
   if (!isObj(v) || !num(v.candidates) || !Array.isArray(v.top) || !Array.isArray(v.families)) return false;
+  const p = (x: unknown) => prob(x) || (ranked && x === null);
   const own = v.own;
-  if (own !== null && !(isObj(own) && prob(own.probability) && num(own.rank))) return false;
+  if (own !== null && !(isObj(own) && p(own.probability) && num(own.rank))) return false;
+  if (v.verdict !== undefined && !VERDICTS.includes(v.verdict as Verdict)) return false;
   // Entries kept with the older bank have a calibration and no verdict; newer ones the reverse.
   const { calibration: cal, decision: d } = v;
   if (cal !== undefined && !(isObj(cal) && str(cal.queries) && num(cal.beta))) return false;
   if (v.unknown !== undefined && !prob(v.unknown)) return false;
   if (d !== undefined && !(isObj(d) && typeof d.accepted === "boolean" && strOrNull(d.model) && (d.reason === null || REJECT_CODES.includes(d.reason as RejectCode)))) return false;
-  return v.top.every((x) => isObj(x) && str(x.model) && str(x.displayName) && prob(x.probability))
+  return v.top.every((x) => isObj(x) && str(x.model) && str(x.displayName) && p(x.probability))
     && v.families.every((x) => isObj(x) && str(x.family) && str(x.displayName) && prob(x.probability));
 }
 
 function isEntry(v: unknown): v is HistoryEntry {
-  return isObj(v) && v.v === HISTORY_VERSION && str(v.id) && num(v.at)
+  if (!isObj(v)) return false;
+  // v1: ModelTrace, no `engine`; v2: `engine` names the bank.
+  const engine = v.v === 1 ? (v.engine === undefined ? "modeltrace" : null) : v.v === HISTORY_VERSION && ENGINE_IDS.includes(v.engine as EngineId) ? v.engine : null;
+  if (!engine) return false;
+  return str(v.id) && num(v.at)
     && [v.agent, v.provider, v.model, v.candidate, v.api, v.url, v.bank].every(str) && strOrNull(v.providerName) && strOrNull(v.forward)
     && num(v.requested) && num(v.requests) && typeof v.requestsExact === "boolean" && num(v.valid) && typeof v.cancelled === "boolean"
-    && Array.isArray(v.rows) && v.rows.every(isRow) && isScores(v.scores);
+    && Array.isArray(v.rows) && v.rows.every(isRow) && isScores(v.scores, engine === "dubias");
 }
 
 /** The entries the backend returned that are whole results of this version, newest first. */

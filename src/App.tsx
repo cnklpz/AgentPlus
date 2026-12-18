@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getVersion } from "@tauri-apps/api/app";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { type AgentId, type AgentState, type ApiKind, type ApplyResult, type DiffGroup, type EnvInfo, type GatewayRouteView, type GatewayStatus, type ImportItem, type ImportRequest, type LibEntry, type McpLink, type ModelGuess, type Op, type ProjectEntry, type ProviderInput, type SyncAutoResult, type SyncSuggestion, api, isProjectId, logClient, sameLaunch } from "./api";
+import { type AgentId, type AgentState, type ApiKind, type ApplyResult, type DiffGroup, type EnvInfo, type GatewayRouteView, type GatewayStatus, type ImportItem, type ImportRequest, type LibEntry, type McpLink, type ModelGuess, type Op, type ProjectEntry, type ProviderInput, type SyncAutoResult, type SyncSuggestion, api, isProjectId, sameLaunch } from "./api";
 import {
   CATALOG, type Draft, type ViewProvider, currentProvider, defaultModel, deleteModel, deleteProvider, discardNewModel, draftAfterWrite, editProvider, guessedModel, hasDefaultModel, importProvider, isEnabled, isVisible, keys, opCount, writeOrder,
   opsToWrite, pendingTotal, removeProvider, setDefaultModel, setModelVisible, setProviderEnabled, setSetting, shouldAutoRestart, upsertModel, upsertProvider, viewModels, viewProviders,
@@ -47,7 +47,6 @@ import { CodexTimezone } from "./components/CodexTimezone";
 import { GatewayAside } from "./components/GatewayAside";
 import { ConfirmHost, ask, askCheck } from "./components/Confirm";
 import { AttributionDialog } from "./components/AttributionDialog";
-import { type Bank, type Match, loadBank, matchCandidate } from "./attribution/bank";
 import { ContextMenu, type MenuItem, editableOf, insertText, selectedIn } from "./components/ContextMenu";
 import { ProjectHead, ProjectList } from "./components/ProjectsPage";
 import { type CopyPick, CopyProviderDialog } from "./components/CopyProviderDialog";
@@ -140,16 +139,8 @@ export default function App() {
   const [projPath, setProjPath] = useState<string | null>(null);
   const [projStates, setProjStates] = useState<Record<string, AgentState>>({});
   const [copyOpen, setCopyOpen] = useState(false);
-  // Attribution test: the fingerprint bank (which models are supported comes from it) and the open dialog.
-  const [attrBank, setAttrBank] = useState<Bank | "failed" | null>(null);
-  const [attr, setAttr] = useState<{ n: number; agent: string; provider: string; model: string; match: Match; names: Record<string, string>; pending: (pid: string) => boolean } | null>(null);
-  useEffect(() => {
-    const load = () => { loadBank().then(setAttrBank).catch((e) => { setAttrBank("failed"); logClient("error", "attribution bank", e); }); };
-    if (import.meta.env.MODE !== "demo") return load();
-    // The website's demo: the bank is about 2 MB, fetched only once someone uses the page.
-    window.addEventListener("pointerdown", load, { once: true });
-    return () => window.removeEventListener("pointerdown", load);
-  }, []);
+  // Attribution test: the open dialog (it loads the fingerprint banks itself).
+  const [attr, setAttr] = useState<{ n: number; agent: string; provider: string; model: string; names: Record<string, string>; pending: (pid: string) => boolean } | null>(null);
   const setPrefs = (p: Prefs) => { setPrefsState(p); savePrefs(p); };
   useEffect(() => applyPrefs(prefs), [prefs.motion, prefs.theme, prefs.lang, prefs.privacy, prefs.hints]);
   // The window starts hidden (tauri.conf.json) so the WebView's blank white never shows;
@@ -1480,13 +1471,11 @@ export default function App() {
         const m = viewModels(pid, base, draft).find((x) => x.id === mid);
         if (!m) return [];
         const vis = isVisible(pid, m, draft);
-        // Attribution test: only models the bank covers; tests use the saved config, so
-        // changes to this model or its provider (or a provider switch for Codex's catalog)
-        // must be applied first. A read-only config can still be tested.
+        // Attribution test: for every model; the dialog says when no fingerprint bank covers
+        // it. Tests use the saved config, so changes to this model or its provider (or a
+        // provider switch for Codex's catalog) must be applied first. A read-only config can
+        // still be tested.
         const attrItems = (): MenuItem[] => {
-          if (attrBank === "failed") return [{ label: t("app.attributionTest"), icon: <Icon.pulse size={13} />, disabled: true, note: t("app.attributionBankError"), action: () => undefined }];
-          const match = attrBank && matchCandidate(mid, attrBank.models);
-          if (!match) return [];
           const catalog = pid === CATALOG;
           const pending = (p: string) => !!(draft[keys.upsertProvider(p)] || draft[keys.deleteProvider(p)] || (catalog && draft[keys.cur()]));
           const target = catalog ? st.currentProvider : pid;
@@ -1494,7 +1483,7 @@ export default function App() {
           const names = Object.fromEntries(st.providers.map((p) => [p.id, p.name]));
           return ["sep", {
             label: t("app.attributionTest"), icon: <Icon.pulse size={13} />, disabled: blocked, note: blocked ? t("app.attributionPending") : undefined,
-            action: () => setAttr({ n: Date.now(), agent: st.id, provider: pid, model: mid, match, names, pending }),
+            action: () => setAttr({ n: Date.now(), agent: st.id, provider: pid, model: mid, names, pending }),
           }];
         };
         return [
@@ -1853,8 +1842,8 @@ export default function App() {
           const n = ++importSeq.current;
           setHubDialog((d) => d && { group: g, imported: d.imported, n });
         }} onSave={hubSave} onClose={() => setHubDialog(undefined)} />}
-      {attr && attrBank && attrBank !== "failed" && (
-        <AttributionDialog key={attr.n} agent={attr.agent} provider={attr.provider} model={attr.model} match={attr.match} bank={attrBank}
+      {attr && (
+        <AttributionDialog key={attr.n} agent={attr.agent} provider={attr.provider} model={attr.model}
           names={attr.names} pending={attr.pending} onClose={() => setAttr(null)} />
       )}
       {linkOpen && <ImportLinkDialog onImport={(r) => importRef.current(r)} onClose={() => setLinkOpen(false)} />}

@@ -5,9 +5,11 @@ import type { AttributionLive, AttributionSample } from "../api";
 import { parseBank } from "./bank";
 import { loadEngine } from "./core";
 import type { Challenge } from "./challenge";
+import { modelTraceEngine } from "./engines";
 import { CancelToken, type RunReport, runAttribution } from "./run";
 
 const bank = parseBank(raw);
+const engine = modelTraceEngine(bank);
 await loadEngine();
 const caseNamed = (name: string) => reference.cases.find((c) => c.name === name)!;
 const challengesOf = (name: string): Challenge[] =>
@@ -27,13 +29,13 @@ describe("runAttribution", () => {
     const c = caseNamed("three answers, one candidate");
     const sample = replying(c.outputs.map((o, i) => ok(o.text, i + 1)));
     const updates: RunReport[] = [];
-    const r = await runAttribution({ runs: 3, bank, sample, token: new CancelToken(), challenges: challengesOf(c.name), onUpdate: (u) => updates.push(u) });
+    const r = await runAttribution({ runs: 3, engine, sample, token: new CancelToken(), challenges: challengesOf(c.name), onUpdate: (u) => updates.push(u) });
     expect(sample.mock.calls.map(([x]) => x.prompt)).toEqual(["prompt 0 300", "prompt 1 317", "prompt 2 329"]);
     expect([r.requested, r.valid, r.requests, r.requestsExact, r.cancelled]).toEqual([3, 3, 6, true, false]);
     expect(r.rows.map((x) => x.status)).toEqual(["valid", "valid", "valid"]);
     const want = c.result as RefResult;
     expect(r.analysis!.usedOutputs).toBe(3);
-    expect(r.analysis!.unknownProbability).toBeCloseTo(want.unknown_probability, 12);
+    expect(r.analysis!.unknown).toBeCloseTo(want.unknown_probability, 12);
     expect(r.analysis!.results.map((x) => x.model)).toEqual(want.results.map((x) => x.model));
     r.analysis!.results.forEach((x, i) => expect(x.probability).toBeCloseTo(want.results[i].probability, 12));
     // Progress: each sample running, then done.
@@ -44,7 +46,7 @@ describe("runAttribution", () => {
     const c = caseNamed("one of three too short");
     const texts = c.outputs.map((o) => o.text);
     // First valid, second too short, third valid: the reference's own case.
-    const r = await runAttribution({ runs: 3, bank, sample: replying(texts.map((t) => ok(t))), token: new CancelToken(), challenges: challengesOf(c.name) });
+    const r = await runAttribution({ runs: 3, engine, sample: replying(texts.map((t) => ok(t))), token: new CancelToken(), challenges: challengesOf(c.name) });
     expect(r.rows.map((x) => [x.status, x.parsedNumbers, x.minimumNumbers])).toEqual([["valid", 310, 171], ["tooShort", 120, 176], ["valid", 301, 166]]);
     expect(r.rows[1].kind).toBe("tooShort");
     const want = c.result as RefResult;
@@ -59,7 +61,7 @@ describe("runAttribution", () => {
       .mockResolvedValueOnce(fail("http", "Server error (HTTP 500)", 3, 500))
       .mockResolvedValueOnce(ok(c.outputs[1].text));
     const challenges = [...challengesOf(c.name)];
-    const r = await runAttribution({ runs: 2, bank, sample, token: new CancelToken(), challenges });
+    const r = await runAttribution({ runs: 2, engine, sample, token: new CancelToken(), challenges });
     expect(sample).toHaveBeenCalledTimes(2);
     expect(r.rows[0]).toMatchObject({ status: "failed", kind: "http", error: "Server error (HTTP 500)", httpStatus: 500, requests: 3 });
     expect([r.requested, r.valid, r.requests]).toEqual([2, 1, 4]);
@@ -71,7 +73,7 @@ describe("runAttribution", () => {
       .mockResolvedValueOnce(fail("truncated", "cut off"))
       .mockResolvedValueOnce(ok("I can't do that."))
       .mockRejectedValueOnce(new Error("IPC broke"));
-    const r = await runAttribution({ runs: 3, bank, sample, token: new CancelToken(), errorText: (e) => `failed: ${(e as Error).message}` });
+    const r = await runAttribution({ runs: 3, engine, sample, token: new CancelToken(), errorText: (e) => `failed: ${(e as Error).message}` });
     expect(r.analysis).toBeNull();
     expect(r.valid).toBe(0);
     expect(r.rows.map((x) => [x.status, x.kind])).toEqual([["failed", "truncated"], ["tooShort", "tooShort"], ["failed", "error"]]);
@@ -81,7 +83,7 @@ describe("runAttribution", () => {
 
   it("sends a fresh challenge per sample", async () => {
     const sample = vi.fn(async () => fail("empty", "no text"));
-    await runAttribution({ runs: 3, bank, sample, token: new CancelToken() });
+    await runAttribution({ runs: 3, engine, sample, token: new CancelToken() });
     const sent = sample.mock.calls.map((args) => (args as unknown as [Challenge])[0]);
     expect(new Set(sent.map((c) => c.prompt)).size).toBe(3);
     expect(new Set(sent.map((c) => c.expectedCount)).size).toBe(3);
@@ -96,7 +98,7 @@ describe("runAttribution", () => {
       .mockResolvedValueOnce(ok(c.outputs[2].text));
     const token = new CancelToken();
     const updates: RunReport[] = [];
-    const run = runAttribution({ runs: 3, bank, sample, token, challenges: challengesOf(c.name), onUpdate: (u) => updates.push(u) });
+    const run = runAttribution({ runs: 3, engine, sample, token, challenges: challengesOf(c.name), onUpdate: (u) => updates.push(u) });
     await vi.waitFor(() => expect(sample).toHaveBeenCalledTimes(2));
     const before = updates.length;
     token.cancel();
@@ -120,7 +122,7 @@ describe("runAttribution", () => {
     const token = new CancelToken();
     let second!: (s: AttributionSample) => void;
     const run = runAttribution({
-      runs: 2, bank, token, challenges: challengesOf(c.name), onLive: (i, e) => events.push([i, e]),
+      runs: 2, engine, token, challenges: challengesOf(c.name), onLive: (i, e) => events.push([i, e]),
       sample: (x, live) => {
         lives.push(live);
         live({ type: "request", n: 1 });
@@ -152,7 +154,7 @@ describe("runAttribution", () => {
       const token = new CancelToken();
       current?.cancel();
       current = token;
-      return runAttribution({ runs: 1, bank, sample, token, challenges: challengesOf(c.name), onUpdate: () => shown.push(tag) })
+      return runAttribution({ runs: 1, engine, sample, token, challenges: challengesOf(c.name), onUpdate: () => shown.push(tag) })
         .then((r) => { if (current === token) shown.push(`${tag}:done:${r.valid}`); return r; });
     };
     const a = start("a", () => new Promise((r) => { late = r; }));

@@ -23,7 +23,6 @@ vi.mock("./prefs", async (load) => {
   const original = await load<typeof import("./prefs")>();
   return { ...original, applyPrefs: vi.fn(), loadPrefs: () => ({ ...original.loadPrefs(), autoLatency: false }) };
 });
-vi.mock("./attribution/bank", async (load) => ({ ...await load<typeof import("./attribution/bank")>(), loadBank: () => new Promise(() => {}) }));
 vi.mock("./components/AgentPage", () => ({
   EDIT_MODEL_EVENT: "edit-model",
   AgentPage: (props: NonNullable<typeof mock.page>) => {

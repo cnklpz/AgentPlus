@@ -121,7 +121,8 @@ export const VENDOR_PREFIXES: Readonly<Record<string, string>> = { "openai/": "g
 export interface Match {
   /** The bank candidate the model is compared as. The request always keeps the model's own id. */
   candidate: string;
-  via: "exact" | "alias" | "prefix";
+  /** `normalized`: the same id in the bank's spelling (Dubias only, see `matchDubias`). */
+  via: "exact" | "alias" | "prefix" | "normalized";
 }
 
 /** The candidate a model id is attributed as, or null when the bank doesn't cover it. */

@@ -125,7 +125,6 @@ export default {
   copyModelId: "Copy model ID",
   attributionTest: "Attribution test…",
   attributionPending: "Apply changes first",
-  attributionBankError: "Fingerprint bank unavailable",
   hideInPicker: "Hide in picker",
   showInPicker: "Show in picker",
   setDefaultModel: "Set as default model",
