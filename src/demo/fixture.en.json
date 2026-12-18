@@ -390,7 +390,7 @@
         "key": "smooth_scroll",
         "group": "Interface",
         "label": "Smoother scrolling",
-        "desc": "Every button in Codex asks for its own compositor layer (hundreds in a long thread), which makes scrolling stutter. When on, restarting Codex through AgentPlus launches it with a debug port and drops these layers when the UI loads. For fewer animations, also turn on Reduce motion below; this option then stops the loading bar's pulse too.",
+        "desc": "Codex gives buttons, checkboxes, menu items and other controls their own compositor layers (hundreds in a long thread), which makes scrolling stutter. When on, restarting Codex through AgentPlus launches it with a debug port and drops these layers when the UI loads. For fewer animations, also turn on Reduce motion below; this option then stops the pulsing loading bars, placeholders and dots too.",
         "kind": "bool",
         "value": false,
         "options": [],

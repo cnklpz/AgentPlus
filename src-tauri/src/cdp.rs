@@ -22,11 +22,13 @@
 //! - Short model names: the opposite of full names, for the official sign-in mix. Signed
 //!   in with ChatGPT, the Statsig gate above is on and names keep "GPT-"; we make every
 //!   read of that gate false, so names are shortened just as with custom providers.
-//! - Smoother scrolling: every button's ::before/::after has `will-change: transform`,
-//!   which makes each one its own compositor layer (400+ in a long thread), and
-//!   updating them all made every scrolled frame slow. We add a style sheet that drops
-//!   it (the press effect still animates) and stops the always-on `animate-pulse`
-//!   loading bar when Codex's own "Reduce motion" setting is on.
+//! - Smoother scrolling: every button's ::before/::after has `will-change: transform`
+//!   (since 26.1212 the pseudo-elements of checkboxes, radios, menu items and other
+//!   controls), which makes each one its own compositor layer (400+ in a long thread),
+//!   and updating them all made every scrolled frame slow. We add a style sheet that
+//!   drops it from every pseudo-element (the press effect still animates) and, when
+//!   Codex's own "Reduce motion" setting is on, stops the always-on pulses (the
+//!   `animate-pulse` loading bar, and since 26.1212 loading blocks and pulse dots).
 //!
 //! The patches live in different bundles (app-initial, app-primary); every bundle is
 //! tried with every patch, and a patch is missing only when no bundle has it.
@@ -460,8 +462,15 @@ fn patch_short(src: &str, version: Option<[u32; 2]>) -> Option<String> {
 /// Appends a style sheet to the bundle. Every bundle gets it, so the element id keeps it
 /// to one per window.
 fn patch_smooth(src: &str) -> Option<String> {
-    const CSS: &str = "button::before,button::after{will-change:auto!important}\
-                       :root[data-reduced-motion=true] .animate-pulse{animation:none!important}";
+    // Up to 26.11 the layers came from `button::before/::after`; since 26.1212 they come from
+    // the pseudo-elements of component classes (CheckMark-…, RadioIndicator-…, Option-…,
+    // SelectControl-…), so every pseudo-element drops the hint. A running animation still
+    // gets its layer from Chromium while it runs. Under reduced motion we also stop the
+    // pulses that ignore it: `animate-pulse` before 26.1212, LoadingBlock and PulseIndicator
+    // since (their class names end in a per-build hash).
+    const CSS: &str = "*::before,*::after{will-change:auto!important}\
+                       :root[data-reduced-motion=true] :is(.animate-pulse,[class*=LoadingBlock-],[class*=LoadingBlock-]>[class*=Background-]){animation:none!important}\
+                       :root[data-reduced-motion=true] [class*=PulseIndicator-]::after{animation:none!important}";
     // On a new line: the bundle may end with a `//# sourceMappingURL` comment.
     Some(format!(
         "{src}\n;(()=>{{if(document.getElementById(`agentplus-smooth`))return;let s=document.createElement(`style`);s.id=`agentplus-smooth`;s.textContent=`{CSS}`;document.head.append(s)}})();{SMOOTH_MARK}\n"
@@ -1508,7 +1517,14 @@ mod tests {
         assert!(out.starts_with(src));
         let tail = &out[src.len()..];
         assert!(tail.starts_with("\n;(()=>{if(document.getElementById(`agentplus-smooth`))return;"));
-        assert!(tail.contains("s.textContent=`button::before,button::after{will-change:auto!important}:root[data-reduced-motion=true] .animate-pulse{animation:none!important}`"));
+        // Every pseudo-element (buttons up to 26.11, component classes since 26.1212).
+        assert!(tail.contains("s.textContent=`*::before,*::after{will-change:auto!important}"));
+        // Reduced motion: the old `animate-pulse` bar and the newer pulses.
+        assert!(tail.contains(":root[data-reduced-motion=true] :is(.animate-pulse,[class*=LoadingBlock-],"));
+        assert!(tail.contains("[class*=PulseIndicator-]::after{animation:none!important}`"));
+        // Nothing that would end the template literal or interpolate.
+        let css = tail.split("s.textContent=`").nth(1).unwrap().split('`').next().unwrap();
+        assert!(!css.contains("${"));
         assert!(tail.ends_with("})();/*agentplus-smooth*/\n"));
         assert_eq!(patch_source(&out, SMOOTH), (None, vec![]));
         // Combined with a patch that isn't found, only that one is missing.

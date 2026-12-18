@@ -1098,8 +1098,8 @@ pub fn state(inst: &Install) -> AgentState {
               "用 ChatGPT 账号登录时 Codex 显示完整模型名（GPT-6 Sol），用自定义供应商则会去掉「GPT-」前缀（6 Sol）。开启后，通过 AgentPlus 重启 Codex 时会带调试端口启动，在官方登录混用下也像自定义供应商那样省略前缀。"), short_names)
             .excluding(&["full_names"]),
         bool_setting("smooth_scroll", l("Interface", "界面"), l("Smoother scrolling", "滚动优化"),
-            l("Every button in Codex asks for its own compositor layer (hundreds in a long thread), which makes scrolling stutter. When on, restarting Codex through AgentPlus launches it with a debug port and drops these layers when the UI loads. For fewer animations, also turn on Reduce motion below; this option then stops the loading bar's pulse too.",
-              "Codex 给每个按钮都单独申请了一个合成层（长对话里有几百个），滚动会卡顿。开启后，通过 AgentPlus 重启 Codex 时会带调试端口启动，并在界面加载时去掉这些图层。想再少一些动画，再打开下面的「减少动态效果」，此项还会一并停掉加载条的闪烁。"), smooth),
+            l("Codex gives buttons, checkboxes, menu items and other controls their own compositor layers (hundreds in a long thread), which makes scrolling stutter. When on, restarting Codex through AgentPlus launches it with a debug port and drops these layers when the UI loads. For fewer animations, also turn on Reduce motion below; this option then stops the pulsing loading bars, placeholders and dots too.",
+              "Codex 给按钮、复选框、菜单项等控件都单独申请了合成层（长对话里有几百个），滚动会卡顿。开启后，通过 AgentPlus 重启 Codex 时会带调试端口启动，并在界面加载时去掉这些图层。想再少一些动画，再打开下面的「减少动态效果」，此项还会一并停掉加载条、占位块和提示点的闪烁。"), smooth),
         select_setting("reduced_motion", l("Interface", "界面"), l("Reduce motion", "减少动态效果"),
             l("[desktop] reduced-motion-preference, the same as Reduce motion in Codex's Settings › General › Appearance. On stops the spinners and loading shimmers, which otherwise make Codex redraw every frame while tasks run; System follows the Windows animation effects setting.",
               "[desktop] reduced-motion-preference，与 Codex「设置 → 常规 → 外观」里的「减少动态效果」相同。开启后停掉转圈图标和加载闪光，否则任务运行时 Codex 每一帧都要重绘；跟随系统则按 Windows 的动画效果设置。"),
