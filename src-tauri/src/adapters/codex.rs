@@ -36,8 +36,8 @@ pub struct Injection {
 }
 
 /// Fast display, full model names, send after the quota runs out, hidden usage banners,
-/// dropping the "GPT-" prefix under the official sign-in mix, smoother scrolling, quick start
-/// when ChatGPT is unreachable, and the local plugin directory.
+/// dropping the "GPT-" prefix under the official sign-in mix, smoother scrolling, startup on
+/// network errors, and unlocking sign-in features.
 pub const INJECTIONS: [Injection; 8] = [
     Injection {
         key: "fast_inject",
@@ -84,15 +84,15 @@ pub const INJECTIONS: [Injection; 8] = [
     Injection {
         key: "quick_start",
         flag: "quickStart",
-        on: ("+ Enable quick start injection (takes effect after restarting Codex via AgentPlus)", "+ 启用快速启动注入（通过 AgentPlus 重启 Codex 后生效）"),
-        off: ("- Disable quick start injection", "- 停用快速启动注入"),
+        on: ("+ Enable startup-on-network-errors injection (takes effect after restarting Codex via AgentPlus)", "+ 启用启动网络异常优化注入（通过 AgentPlus 重启 Codex 后生效）"),
+        off: ("- Disable startup-on-network-errors injection", "- 停用启动网络异常优化注入"),
         excludes: None,
     },
     Injection {
         key: "local_plugins",
         flag: "localPlugins",
-        on: ("+ Enable local plugin directory injection (takes effect after restarting Codex via AgentPlus)", "+ 启用本地插件目录注入（通过 AgentPlus 重启 Codex 后生效）"),
-        off: ("- Disable local plugin directory injection", "- 停用本地插件目录注入"),
+        on: ("+ Enable unlock-sign-in-features injection (takes effect after restarting Codex via AgentPlus)", "+ 启用解锁登录功能注入（通过 AgentPlus 重启 Codex 后生效）"),
+        off: ("- Disable unlock-sign-in-features injection", "- 停用解锁登录功能注入"),
         excludes: None,
     },
 ];
@@ -1115,12 +1115,12 @@ pub fn state(inst: &Install) -> AgentState {
         bool_setting("smooth_scroll", l("Interface", "界面"), l("Smoother scrolling", "滚动优化"),
             l("Codex gives buttons, checkboxes, menu items and other controls their own compositor layers (hundreds in a long thread), which makes scrolling stutter. When on, restarting Codex through AgentPlus launches it with a debug port and drops these layers when the UI loads. For fewer animations, also turn on Reduce motion below; this option then stops the pulsing loading bars, placeholders and dots too.",
               "Codex 给按钮、复选框、菜单项等控件都单独申请了合成层（长对话里有几百个），滚动会卡顿。开启后，通过 AgentPlus 重启 Codex 时会带调试端口启动，并在界面加载时去掉这些图层。想再少一些动画，再打开下面的「减少动态效果」，此项还会一并停掉加载条、占位块和提示点的闪烁。"), smooth),
-        bool_setting("quick_start", l("Network", "网络"), l("Quick start when ChatGPT is unreachable", "连不上 ChatGPT 时快速启动"),
+        bool_setting("quick_start", l("Network", "网络"), l("Startup on network errors", "启动网络异常优化"),
             l("Before showing anything, Codex fetches its feature flags from ab.chatgpt.com and waits up to 30 seconds for them. When that address is blocked and the connection just hangs, Codex stays on the loading screen that long. When on, restarting Codex through AgentPlus launches it with a debug port and gives up after 3 seconds, starting with the cached or default flags (a working network answers in well under a second).",
               "Codex 显示界面前要先从 ab.chatgpt.com 拉取功能开关，最多等 30 秒。这个地址被墙、连接一直挂着时，Codex 会在加载画面停这么久。开启后，通过 AgentPlus 重启 Codex 时会带调试端口启动，3 秒拉不到就放弃，先用缓存或默认的开关进入界面（网络正常时不到一秒就能拉到）。"), quick),
-        bool_setting("local_plugins", l("Plugins", "插件"), l("Show the local plugin directory", "显示本地插件目录"),
-            l("Since 26.1212 the plugins page lists the official directory from ChatGPT's servers, which only a ChatGPT sign-in gets, so with custom providers only installed plugins show. Codex still keeps a local copy of the official directory, which can be older than the online one. When on, restarting Codex through AgentPlus launches it with a debug port and lists that copy instead, also when signed in with ChatGPT. Plugins that connect to an app (Canva, Figma…) may still need a ChatGPT sign-in to work.",
-              "从 26.1212 起，插件页列出的官方目录来自 ChatGPT 服务器，只有 ChatGPT 账号登录才能拿到，用自定义供应商时只显示已安装的插件。Codex 本地仍保留一份官方目录，可能比在线目录旧。开启后，通过 AgentPlus 重启 Codex 时会带调试端口启动，改为列出这份本地目录（用 ChatGPT 账号登录时也一样）。需要连接应用的插件（Canva、Figma 等）可能仍要 ChatGPT 账号登录才能用。"), local_plugins),
+        bool_setting("local_plugins", l("Plugins", "插件"), l("Unlock sign-in features", "解锁登录功能"),
+            l("Some Codex features only open up when signed in with a ChatGPT account. For now this unlocks the plugin directory: since 26.1212 the plugins page lists the official directory from ChatGPT's servers, which only a ChatGPT sign-in gets, so with custom providers only installed plugins show. Codex still keeps a local copy of the official directory, which can be older than the online one. When on, restarting Codex through AgentPlus launches it with a debug port and lists that copy instead, also when signed in with ChatGPT. Plugins that connect to an app (Canva, Figma…) may still need a ChatGPT sign-in to work.",
+              "Codex 有些功能只对 ChatGPT 账号登录开放，目前解锁的是插件目录：从 26.1212 起，插件页列出的官方目录来自 ChatGPT 服务器，只有 ChatGPT 账号登录才能拿到，用自定义供应商时只显示已安装的插件。Codex 本地仍保留一份官方目录，可能比在线目录旧。开启后，通过 AgentPlus 重启 Codex 时会带调试端口启动，改为列出这份本地目录（用 ChatGPT 账号登录时也一样）。需要连接应用的插件（Canva、Figma 等）可能仍要 ChatGPT 账号登录才能用。"), local_plugins),
         select_setting("reduced_motion", l("Interface", "界面"), l("Reduce motion", "减少动态效果"),
             l("[desktop] reduced-motion-preference, the same as Reduce motion in Codex's Settings › General › Appearance. On stops the spinners and loading shimmers, which otherwise make Codex redraw every frame while tasks run; System follows the Windows animation effects setting.",
               "[desktop] reduced-motion-preference，与 Codex「设置 → 常规 → 外观」里的「减少动态效果」相同。开启后停掉转圈图标和加载闪光，否则任务运行时 Codex 每一帧都要重绘；跟随系统则按 Windows 的动画效果设置。"),
@@ -2226,7 +2226,7 @@ http_headers = { X = \"1\" }
         assert_eq!(diff_lines(&diff), [("AgentPlus · Codex 界面注入".to_string(), INJECTIONS[5].on.1.to_string())]);
         assert_eq!(injections_on(&store::load()), [true, true, true, true, false, true, false, false]);
         assert!(ui_patches().smooth_scroll);
-        // Quick start and the local plugin directory go with everything else.
+        // Startup on network errors and unlocking sign-in features go with everything else.
         for (i, key) in [(6, "quick_start"), (7, "local_plugins")] {
             let (diff, _, _) = plan(&[setting(key, true)], false).unwrap();
             assert_eq!(diff_lines(&diff), [("AgentPlus · Codex 界面注入".to_string(), INJECTIONS[i].on.1.to_string())]);

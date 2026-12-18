@@ -403,7 +403,7 @@
       {
         "key": "quick_start",
         "group": "Network",
-        "label": "Quick start when ChatGPT is unreachable",
+        "label": "Startup on network errors",
         "desc": "Before showing anything, Codex fetches its feature flags from ab.chatgpt.com and waits up to 30 seconds for them. When that address is blocked and the connection just hangs, Codex stays on the loading screen that long. When on, restarting Codex through AgentPlus launches it with a debug port and gives up after 3 seconds, starting with the cached or default flags (a working network answers in well under a second).",
         "kind": "bool",
         "value": false,
@@ -414,8 +414,8 @@
       {
         "key": "local_plugins",
         "group": "Plugins",
-        "label": "Show the local plugin directory",
-        "desc": "Since 26.1212 the plugins page lists the official directory from ChatGPT's servers, which only a ChatGPT sign-in gets, so with custom providers only installed plugins show. Codex still keeps a local copy of the official directory, which can be older than the online one. When on, restarting Codex through AgentPlus launches it with a debug port and lists that copy instead, also when signed in with ChatGPT. Plugins that connect to an app (Canva, Figma…) may still need a ChatGPT sign-in to work.",
+        "label": "Unlock sign-in features",
+        "desc": "Some Codex features only open up when signed in with a ChatGPT account. For now this unlocks the plugin directory: since 26.1212 the plugins page lists the official directory from ChatGPT's servers, which only a ChatGPT sign-in gets, so with custom providers only installed plugins show. Codex still keeps a local copy of the official directory, which can be older than the online one. When on, restarting Codex through AgentPlus launches it with a debug port and lists that copy instead, also when signed in with ChatGPT. Plugins that connect to an app (Canva, Figma…) may still need a ChatGPT sign-in to work.",
         "kind": "bool",
         "value": false,
         "options": [],

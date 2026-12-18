@@ -29,12 +29,13 @@
 //!   drops it from every pseudo-element (the press effect still animates) and, when
 //!   Codex's own "Reduce motion" setting is on, stops the always-on pulses (the
 //!   `animate-pulse` loading bar, and since 26.1212 loading blocks and pulse dots).
-//! - Quick start: Codex shows its loading screen until the Statsig SDK's first feature-flag
-//!   fetch from ab.chatgpt.com ends, which takes the SDK's full 30 s deadline when the
-//!   connection hangs (blocked rather than refused). We cut the deadline to 3 s.
-//! - Local plugin directory: since 26.1212 the plugins page lists the remote
-//!   `openai-curated-remote` marketplace, which only a ChatGPT sign-in gets, and hides the
-//!   local `openai-curated` copy behind a Statsig gate. We turn the gate off.
+//! - Startup on network errors: Codex shows its loading screen until the Statsig SDK's
+//!   first feature-flag fetch from ab.chatgpt.com ends, which takes the SDK's full 30 s
+//!   deadline when the connection hangs (blocked rather than refused). We cut it to 3 s.
+//! - Unlock sign-in features (the plugin directory for now): since 26.1212 the plugins
+//!   page lists the remote `openai-curated-remote` marketplace, which only a ChatGPT
+//!   sign-in gets, and hides the local `openai-curated` copy behind a Statsig gate. We
+//!   turn the gate off.
 //!
 //! The patches live in different bundles (app-initial, app-primary); every bundle is
 //! tried with every patch, and a patch is missing only when no bundle has it.
@@ -133,8 +134,8 @@ impl Patches {
             crate::i18n::l("Hide usage banners", "隐藏用量提示横幅"),
             crate::i18n::l("Drop the GPT- prefix", "省略 GPT- 前缀"),
             crate::i18n::l("Smoother scrolling", "滚动优化"),
-            crate::i18n::l("Quick start when ChatGPT is unreachable", "连不上 ChatGPT 时快速启动"),
-            crate::i18n::l("Local plugin directory", "本地插件目录"),
+            crate::i18n::l("Startup on network errors", "启动网络异常优化"),
+            crate::i18n::l("Unlock sign-in features", "解锁登录功能"),
         ]
     }
 
@@ -1593,7 +1594,7 @@ mod tests {
         assert_eq!(patch_source(&out, quick), (None, vec![]));
         // Another timeout of 30 s isn't touched.
         let other = "setTimeout(()=>r(3e4),o);return Date.now()+3e4}";
-        assert_eq!(patch_source(other, quick).1, vec!["连不上 ChatGPT 时快速启动"]);
+        assert_eq!(patch_source(other, quick).1, vec!["启动网络异常优化"]);
     }
 
     #[test]
@@ -1616,7 +1617,7 @@ mod tests {
         // Template-literal spelling too; a chunk without the gate reports it missing.
         let (out, _) = patch_source("R=C.Z(`4218407052`)", local);
         assert_eq!(out.unwrap(), "R=C.Z(\"agentplus-off-4218407052\"/*agentplus-plugins*/)");
-        assert_eq!(patch_source("R=C.Z(\"1234\")", local).1, vec!["本地插件目录"]);
+        assert_eq!(patch_source("R=C.Z(\"1234\")", local).1, vec!["解锁登录功能"]);
     }
 
     #[test]
