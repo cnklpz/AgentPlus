@@ -247,7 +247,11 @@ html, body, #root, .app { overflow: hidden; }
 .attr-badge.incomplete, .attr-badge.cancelled { background: var(--warn-bg); color: var(--warn); }
 .attr-badge.failed { background: var(--del-bg); color: var(--del-ink); }
 .attr-badge.engine { background: var(--sunken); color: var(--ink2); font-weight: 500; }
-.attr-bankline { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+/* The body scrolls; its blocks keep their height instead of shrinking (and clipping) to fit. */
+.attr-modal .modal-body > * { flex-shrink: 0; }
+.kv-row.attr-bank { grid-template-columns: 104px minmax(0, 1fr) auto; align-items: center; padding: 9px 12px; }
+.kv-row.attr-bank .attr-lines { gap: 3px; }
+.attr-bank .ok-text { color: var(--ok-ink); }
 .kv-row.attr-off { opacity: .6; }
 .attr-engine { font-size: 13px; font-weight: 700; padding-top: 6px; border-top: 1px solid var(--line2); }
 .attr-source summary { cursor: pointer; }

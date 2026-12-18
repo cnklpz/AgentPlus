@@ -261,7 +261,7 @@ export function AttributionDialog({ agent, provider, model, names, pending, onCl
 
   return (
     // Once a run has started, a stray click on the backdrop must not cancel it or drop its result.
-    <Modal label={t("attributionDialog.title")} title={t("attributionDialog.title")} onClose={onClose} wide foot={foot}
+    <Modal label={t("attributionDialog.title")} title={t("attributionDialog.title")} onClose={onClose} wide foot={foot} className="attr-modal"
       dirty={running || !!download || shownReports.length > 0 || !!runError}>
       <Seg value={view} label={t("attributionDialog.title")} onChange={setView} options={[
         { value: "test", label: t("attributionDialog.viewTest") },
@@ -460,41 +460,39 @@ function BanksView({ mt, dubias, matches, used, download, note, busy, onDownload
     : t("attributionDialog.dlFileNoTotal", { file: p.step === "bank" ? "unified_bank.json" : "shared_detector.bin", done: mb(p.received) });
   return (
     <div className="kv">
-      <div className={`kv-row${used.includes("modeltrace") ? "" : " attr-off"}`}>
-        <span className="tiny muted">ModelTrace</span>
+      <div className={`kv-row attr-bank${used.includes("modeltrace") ? "" : " attr-off"}`}>
+        <span className="small">ModelTrace</span>
         <span className="attr-lines minw0">
           {!mt ? <span className="tiny muted">{t("common.reading")}</span>
             : "error" in mt ? <span className="tiny warn-text">{mt.error}</span>
             : (
               <>
-                <span className="tiny muted">{tn("attributionDialog.builtIn", mtBank!.models.length, { commit: BANK_SOURCE.commit.slice(0, 7) })}</span>
                 <MatchLine match={matches.modeltrace} displayName={mtBank!.models.find((m) => m.id === matches.modeltrace?.candidate)?.display_name} />
+                <span className="tiny muted">{tn("attributionDialog.builtIn", mtBank!.models.length, { commit: BANK_SOURCE.commit.slice(0, 7) })}</span>
               </>
             )}
         </span>
+        <span />
       </div>
-      <div className={`kv-row${used.includes("dubias") ? "" : " attr-off"}`}>
-        <span className="tiny muted">Dubias</span>
+      <div className={`kv-row attr-bank${used.includes("dubias") ? "" : " attr-off"}`}>
+        <span className="small">Dubias</span>
         <span className="attr-lines minw0">
           {dubias === undefined ? <span className="tiny muted">{t("common.reading")}</span> : (
             <>
-              <span className="attr-bankline">
-                <span className="tiny muted">
-                  {db ? tn("attributionDialog.downloaded", db.models.length, { commit: db.info.commit.slice(0, 7), date: day(db.info.committedAt) })
-                    : dubias && "error" in dubias ? <span className="warn-text">{dubias.error}</span>
-                    : t("attributionDialog.notDownloaded")}
-                </span>
-                <button className="btn xs" disabled={!!download || busy} onClick={onDownload}>
-                  <Icon.download size={12} />{db ? t("attributionDialog.checkUpdate") : t("attributionDialog.download")}
-                </button>
-                {!db && !download && <span className="tiny muted">{t("attributionDialog.downloadSize")}</span>}
+              {db && <MatchLine match={matches.dubias} displayName={db.models.find((m) => m.id === matches.dubias?.candidate)?.display_name} />}
+              <span className="tiny muted">
+                {db ? tn("attributionDialog.downloaded", db.models.length, { commit: db.info.commit.slice(0, 7), date: day(db.info.committedAt) })
+                  : dubias && "error" in dubias ? <span className="warn-text">{dubias.error}</span>
+                  : <>{t("attributionDialog.notDownloaded")} · {t("attributionDialog.downloadSize")}</>}
               </span>
               {progress && <span className="tiny muted"><span className="spin" aria-hidden="true">↻</span> {progress}</span>}
-              {note && <span className={`tiny${note.ok ? " muted" : " warn-text"}`}>{scrub(note.text)}</span>}
-              {db && <MatchLine match={matches.dubias} displayName={db.models.find((m) => m.id === matches.dubias?.candidate)?.display_name} />}
+              {note && !progress && <span className={`tiny${note.ok ? " ok-text" : " warn-text"}`}>{scrub(note.text)}</span>}
             </>
           )}
         </span>
+        <button className="btn xs" disabled={dubias === undefined || !!download || busy} onClick={onDownload}>
+          <Icon.download size={12} />{db ? t("attributionDialog.checkUpdate") : t("attributionDialog.download")}
+        </button>
       </div>
     </div>
   );
