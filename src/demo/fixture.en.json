@@ -94,7 +94,8 @@
         "keyFp": null,
         "keyHint": null,
         "officialAuth": false,
-        "probeUrl": "https://chatgpt.com/backend-api/codex"
+        "probeUrl": "https://chatgpt.com/backend-api/codex",
+        "convertible": false
       },
       {
         "id": "relay",
@@ -137,7 +138,8 @@
         "keyFp": "bf1cb6683a",
         "keyHint": "••••91c2",
         "officialAuth": false,
-        "probeUrl": null
+        "probeUrl": null,
+        "convertible": false
       },
       {
         "id": "openrouter",
@@ -180,7 +182,8 @@
         "keyFp": "8f7532de0b",
         "keyHint": "••••08d4",
         "officialAuth": false,
-        "probeUrl": null
+        "probeUrl": null,
+        "convertible": false
       }
     ],
     "catalog": [
@@ -398,6 +401,28 @@
         "excludes": []
       },
       {
+        "key": "quick_start",
+        "group": "Network",
+        "label": "Quick start when ChatGPT is unreachable",
+        "desc": "Before showing anything, Codex fetches its feature flags from ab.chatgpt.com and waits up to 30 seconds for them. When that address is blocked and the connection just hangs, Codex stays on the loading screen that long. When on, restarting Codex through AgentPlus launches it with a debug port and gives up after 3 seconds, starting with the cached or default flags (a working network answers in well under a second).",
+        "kind": "bool",
+        "value": false,
+        "options": [],
+        "hints": [],
+        "excludes": []
+      },
+      {
+        "key": "local_plugins",
+        "group": "Plugins",
+        "label": "Show the local plugin directory",
+        "desc": "Since 26.1212 the plugins page lists the official directory from ChatGPT's servers, which only a ChatGPT sign-in gets, so with custom providers only installed plugins show. Codex still keeps a local copy of the official directory, which can be older than the online one. When on, restarting Codex through AgentPlus launches it with a debug port and lists that copy instead, also when signed in with ChatGPT. Plugins that connect to an app (Canva, Figma…) may still need a ChatGPT sign-in to work.",
+        "kind": "bool",
+        "value": false,
+        "options": [],
+        "hints": [],
+        "excludes": []
+      },
+      {
         "key": "reduced_motion",
         "group": "Interface",
         "label": "Reduce motion",
@@ -575,6 +600,7 @@
     "plugins": [],
     "issues": [],
     "signIn": "none",
+    "mixUnsupported": false,
     "accountOnly": false
   },
   {
@@ -621,7 +647,8 @@
         "keyFp": null,
         "keyHint": null,
         "officialAuth": false,
-        "probeUrl": "https://api.anthropic.com/v1"
+        "probeUrl": "https://api.anthropic.com/v1",
+        "convertible": false
       },
       {
         "id": "deepseek",
@@ -682,7 +709,8 @@
         "keyFp": "c826357c58",
         "keyHint": "••••a7c1",
         "officialAuth": false,
-        "probeUrl": null
+        "probeUrl": null,
+        "convertible": false
       },
       {
         "id": "kimi",
@@ -743,7 +771,8 @@
         "keyFp": "2837e8ebe7",
         "keyHint": "••••55e0",
         "officialAuth": false,
-        "probeUrl": null
+        "probeUrl": null,
+        "convertible": false
       },
       {
         "id": "glm",
@@ -804,7 +833,8 @@
         "keyFp": "1ff67d5ecf",
         "keyHint": "••••3e17",
         "officialAuth": false,
-        "probeUrl": null
+        "probeUrl": null,
+        "convertible": false
       }
     ],
     "catalog": null,
@@ -857,6 +887,7 @@
     "plugins": [],
     "issues": [],
     "signIn": null,
+    "mixUnsupported": false,
     "accountOnly": false
   },
   {
@@ -951,7 +982,8 @@
         "keyFp": "c826357c58",
         "keyHint": "••••a7c1",
         "officialAuth": false,
-        "probeUrl": null
+        "probeUrl": null,
+        "convertible": false
       },
       {
         "id": "kimi",
@@ -1035,7 +1067,8 @@
         "keyFp": "2837e8ebe7",
         "keyHint": "••••55e0",
         "officialAuth": false,
-        "probeUrl": null
+        "probeUrl": null,
+        "convertible": false
       },
       {
         "id": "openrouter",
@@ -1122,7 +1155,8 @@
         "keyFp": "8f7532de0b",
         "keyHint": "••••08d4",
         "officialAuth": false,
-        "probeUrl": null
+        "probeUrl": null,
+        "convertible": false
       }
     ],
     "catalog": null,
@@ -1496,6 +1530,7 @@
     "plugins": [],
     "issues": [],
     "signIn": null,
+    "mixUnsupported": false,
     "accountOnly": false
   },
   {
@@ -1543,7 +1578,8 @@
         "keyFp": null,
         "keyHint": null,
         "officialAuth": false,
-        "probeUrl": "https://cloudcode-pa.googleapis.com/v1internal"
+        "probeUrl": "https://cloudcode-pa.googleapis.com/v1internal",
+        "convertible": false
       }
     ],
     "catalog": null,
@@ -1609,6 +1645,7 @@
     "plugins": [],
     "issues": [],
     "signIn": null,
+    "mixUnsupported": false,
     "accountOnly": false
   },
   {
@@ -1695,7 +1732,8 @@
         "keyFp": "824c6e426f",
         "keyHint": "••••e2b8",
         "officialAuth": false,
-        "probeUrl": null
+        "probeUrl": null,
+        "convertible": false
       },
       {
         "id": "deepseek",
@@ -1756,7 +1794,8 @@
         "keyFp": "c826357c58",
         "keyHint": "••••a7c1",
         "officialAuth": false,
-        "probeUrl": null
+        "probeUrl": null,
+        "convertible": false
       }
     ],
     "catalog": null,
@@ -1880,6 +1919,7 @@
     "plugins": [],
     "issues": [],
     "signIn": null,
+    "mixUnsupported": false,
     "accountOnly": false
   }
 ]

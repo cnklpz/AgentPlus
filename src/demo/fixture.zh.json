@@ -94,7 +94,8 @@
         "keyFp": null,
         "keyHint": null,
         "officialAuth": false,
-        "probeUrl": "https://chatgpt.com/backend-api/codex"
+        "probeUrl": "https://chatgpt.com/backend-api/codex",
+        "convertible": false
       },
       {
         "id": "relay",
@@ -137,7 +138,8 @@
         "keyFp": "bf1cb6683a",
         "keyHint": "••••91c2",
         "officialAuth": false,
-        "probeUrl": null
+        "probeUrl": null,
+        "convertible": false
       },
       {
         "id": "openrouter",
@@ -180,7 +182,8 @@
         "keyFp": "8f7532de0b",
         "keyHint": "••••08d4",
         "officialAuth": false,
-        "probeUrl": null
+        "probeUrl": null,
+        "convertible": false
       }
     ],
     "catalog": [
@@ -398,6 +401,28 @@
         "excludes": []
       },
       {
+        "key": "quick_start",
+        "group": "网络",
+        "label": "连不上 ChatGPT 时快速启动",
+        "desc": "Codex 显示界面前要先从 ab.chatgpt.com 拉取功能开关，最多等 30 秒。这个地址被墙、连接一直挂着时，Codex 会在加载画面停这么久。开启后，通过 AgentPlus 重启 Codex 时会带调试端口启动，3 秒拉不到就放弃，先用缓存或默认的开关进入界面（网络正常时不到一秒就能拉到）。",
+        "kind": "bool",
+        "value": false,
+        "options": [],
+        "hints": [],
+        "excludes": []
+      },
+      {
+        "key": "local_plugins",
+        "group": "插件",
+        "label": "显示本地插件目录",
+        "desc": "从 26.1212 起，插件页列出的官方目录来自 ChatGPT 服务器，只有 ChatGPT 账号登录才能拿到，用自定义供应商时只显示已安装的插件。Codex 本地仍保留一份官方目录，可能比在线目录旧。开启后，通过 AgentPlus 重启 Codex 时会带调试端口启动，改为列出这份本地目录（用 ChatGPT 账号登录时也一样）。需要连接应用的插件（Canva、Figma 等）可能仍要 ChatGPT 账号登录才能用。",
+        "kind": "bool",
+        "value": false,
+        "options": [],
+        "hints": [],
+        "excludes": []
+      },
+      {
         "key": "reduced_motion",
         "group": "界面",
         "label": "减少动态效果",
@@ -575,6 +600,7 @@
     "plugins": [],
     "issues": [],
     "signIn": "none",
+    "mixUnsupported": false,
     "accountOnly": false
   },
   {
@@ -621,7 +647,8 @@
         "keyFp": null,
         "keyHint": null,
         "officialAuth": false,
-        "probeUrl": "https://api.anthropic.com/v1"
+        "probeUrl": "https://api.anthropic.com/v1",
+        "convertible": false
       },
       {
         "id": "deepseek",
@@ -682,7 +709,8 @@
         "keyFp": "c826357c58",
         "keyHint": "••••a7c1",
         "officialAuth": false,
-        "probeUrl": null
+        "probeUrl": null,
+        "convertible": false
       },
       {
         "id": "kimi",
@@ -743,7 +771,8 @@
         "keyFp": "2837e8ebe7",
         "keyHint": "••••55e0",
         "officialAuth": false,
-        "probeUrl": null
+        "probeUrl": null,
+        "convertible": false
       },
       {
         "id": "glm",
@@ -804,7 +833,8 @@
         "keyFp": "1ff67d5ecf",
         "keyHint": "••••3e17",
         "officialAuth": false,
-        "probeUrl": null
+        "probeUrl": null,
+        "convertible": false
       }
     ],
     "catalog": null,
@@ -857,6 +887,7 @@
     "plugins": [],
     "issues": [],
     "signIn": null,
+    "mixUnsupported": false,
     "accountOnly": false
   },
   {
@@ -951,7 +982,8 @@
         "keyFp": "c826357c58",
         "keyHint": "••••a7c1",
         "officialAuth": false,
-        "probeUrl": null
+        "probeUrl": null,
+        "convertible": false
       },
       {
         "id": "kimi",
@@ -1035,7 +1067,8 @@
         "keyFp": "2837e8ebe7",
         "keyHint": "••••55e0",
         "officialAuth": false,
-        "probeUrl": null
+        "probeUrl": null,
+        "convertible": false
       },
       {
         "id": "openrouter",
@@ -1122,7 +1155,8 @@
         "keyFp": "8f7532de0b",
         "keyHint": "••••08d4",
         "officialAuth": false,
-        "probeUrl": null
+        "probeUrl": null,
+        "convertible": false
       }
     ],
     "catalog": null,
@@ -1496,6 +1530,7 @@
     "plugins": [],
     "issues": [],
     "signIn": null,
+    "mixUnsupported": false,
     "accountOnly": false
   },
   {
@@ -1543,7 +1578,8 @@
         "keyFp": null,
         "keyHint": null,
         "officialAuth": false,
-        "probeUrl": "https://cloudcode-pa.googleapis.com/v1internal"
+        "probeUrl": "https://cloudcode-pa.googleapis.com/v1internal",
+        "convertible": false
       }
     ],
     "catalog": null,
@@ -1609,6 +1645,7 @@
     "plugins": [],
     "issues": [],
     "signIn": null,
+    "mixUnsupported": false,
     "accountOnly": false
   },
   {
@@ -1695,7 +1732,8 @@
         "keyFp": "824c6e426f",
         "keyHint": "••••e2b8",
         "officialAuth": false,
-        "probeUrl": null
+        "probeUrl": null,
+        "convertible": false
       },
       {
         "id": "deepseek",
@@ -1756,7 +1794,8 @@
         "keyFp": "c826357c58",
         "keyHint": "••••a7c1",
         "officialAuth": false,
-        "probeUrl": null
+        "probeUrl": null,
+        "convertible": false
       }
     ],
     "catalog": null,
@@ -1880,6 +1919,7 @@
     "plugins": [],
     "issues": [],
     "signIn": null,
+    "mixUnsupported": false,
     "accountOnly": false
   }
 ]
