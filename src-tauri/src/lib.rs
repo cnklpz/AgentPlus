@@ -4,6 +4,7 @@ mod adapters;
 mod agzh;
 mod asar;
 mod attribution;
+mod attribution_bank;
 mod applog;
 mod appmenu;
 mod cdp;
@@ -294,6 +295,24 @@ async fn attribution_history_add(entry: serde_json::Value) -> Result<Vec<serde_j
 #[tauri::command]
 async fn attribution_history_delete(ids: Option<Vec<String>>) -> Result<Vec<serde_json::Value>, String> {
     blocking(move || attribution::history_delete(ids)).await
+}
+
+/// The downloaded Dubias fingerprint bank, or None before the first download.
+#[tauri::command]
+async fn attribution_bank_info() -> Result<Option<attribution_bank::Info>, String> {
+    blocking(|| Ok(attribution_bank::info())).await
+}
+
+/// The downloaded Dubias detector file (about 12 MB), as raw bytes.
+#[tauri::command]
+async fn attribution_bank_detector() -> Result<tauri::ipc::Response, String> {
+    blocking(|| attribution_bank::detector().map(tauri::ipc::Response::new)).await
+}
+
+/// Downloads Dubias's newest fingerprint bank from GitHub, reporting progress to `on_progress`.
+#[tauri::command]
+async fn attribution_bank_download(on_progress: tauri::ipc::Channel<attribution_bank::Progress>) -> Result<attribution_bank::Outcome, String> {
+    blocking(move || attribution_bank::download(&|p| { let _ = on_progress.send(p); })).await
 }
 
 /// Model ids straight from a library entry's upstream (used while an agent goes through the gateway).
@@ -1185,6 +1204,9 @@ pub fn run() {
             attribution_history,
             attribution_history_add,
             attribution_history_delete,
+            attribution_bank_info,
+            attribution_bank_detector,
+            attribution_bank_download,
             codex_official_status,
             codex_official_start,
             codex_official_finish,

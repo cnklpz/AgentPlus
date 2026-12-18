@@ -47,6 +47,8 @@ ring = "0.17"
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 # WeChat CDN media is AES-128-ECB encrypted.
 aes = "0.8"
+# Inflates the gzip GitHub sends for the Dubias fingerprint bank (reqwest is built without it).
+flate2 = "1"
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.52"
