@@ -39,6 +39,7 @@ const zh: typeof en = {
   noteBailian: "北京地域；Key 只在创建它的地域可用",
   noteSiliconflow: "Pro/ 开头的是付费版模型",
   noteOpencodeGo: "每个模型只走一种协议，模型列表跟着协议换：Chat 是 GLM、Kimi、DeepSeek、MiMo，Anthropic 是 MiniMax、Qwen，Responses 是 GPT、Grok",
+  noteKunavo: "该预设在 Chat 下列出 Claude 和 GPT，在 Anthropic Messages 下只列出 Claude，在 Responses 下只列出 GPT",
   noteOpencodeZen: "余额按量扣费；每个模型只走一种协议，模型列表跟着协议换：Anthropic 是 Claude，Responses 是 GPT、Grok，其余走 Chat",
 };
 

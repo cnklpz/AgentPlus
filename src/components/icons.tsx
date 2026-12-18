@@ -76,6 +76,7 @@ const VENDOR_ICONS: Record<string, Tile> = {
   bailian: mono("百", "#FF6A00", "#FFFFFF", 13),
   minimax: mono("M", "#E8374F", "#FFFFFF"),
   siliconflow: mono("硅", "#6E44FF", "#FFFFFF", 13),
+  kunavo: mono("K", "#2955CE", "#FFFFFF"),
   openrouter: mono("OR", "#111827", "#FFFFFF", 10),
   opencode: AGENT_ICONS.opencode,
   tencent: mono("腾", "#0052D9", "#FFFFFF", 13),

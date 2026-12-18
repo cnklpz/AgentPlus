@@ -37,5 +37,6 @@ export default {
   noteBailian: "Beijing region; a key only works in the region where it was created",
   noteSiliconflow: "Models starting with Pro/ are the paid versions",
   noteOpencodeGo: "Each model is served on one protocol, so the model list follows the protocol: Chat for GLM, Kimi, DeepSeek and MiMo, Anthropic for MiniMax and Qwen, Responses for GPT and Grok",
+  noteKunavo: "This preset lists Claude and GPT for Chat, Claude for Anthropic Messages and GPT for Responses",
   noteOpencodeZen: "Billed per use from your balance. Each model is served on one protocol, so the model list follows the protocol: Anthropic for Claude, Responses for GPT and Grok, Chat for the rest",
 };

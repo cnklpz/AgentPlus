@@ -28,6 +28,14 @@ describe("modelsFor", () => {
     expect(modelsFor(go, "responses")).toContain("gpt-6-luna");
     expect(modelsFor(go, "anthropic")).not.toContain("glm-5.3");
   });
+  it("keeps Kunavo's shared Chat models on the right native protocol", () => {
+    const tpl = TEMPLATES.find((x) => x.id === "kunavo")!;
+    const checked = ["claude-sonnet-4-6", "gpt-6-2-sol"];
+    expect(modelsOn(tpl, "chat", checked)).toEqual(checked);
+    expect(modelsOn(tpl, "anthropic", checked)).toEqual(["claude-sonnet-4-6"]);
+    expect(modelsOn(tpl, "responses", checked)).toEqual(["gpt-6-2-sol"]);
+    expect(modelsAfter(tpl, ["chat"], ["responses"], checked)).toEqual(["gpt-6-2-sol"]);
+  });
   it("is the one list for every protocol otherwise", () => {
     expect(modelsFor(glm, "anthropic")).toBe(glm.models);
     expect(modelsFor(go, "gemini")).toBe(go.models);

@@ -195,6 +195,17 @@ export const TEMPLATES: Template[] = ([
     api: "chat", models: ["anthropic/claude-opus-5.5", "anthropic/claude-sonnet-5", "openai/gpt-6.2-sol", "deepseek/deepseek-v4-pro", "moonshotai/kimi-k3", "z-ai/glm-5.3"],
     keyUrl: "https://openrouter.ai/settings/keys",
   },
+  {
+    id: "kunavo", icon: "kunavo", group: INTL, kind: "payg", vendor: "Kunavo", plan: L("templates.planAggregator"), name: "Kunavo",
+    endpoints: { chat: "https://api.kunavo.com/v1", anthropic: "https://api.kunavo.com/v1", responses: "https://api.kunavo.com/v1" },
+    api: "chat", models: ["claude-sonnet-4-6", "claude-haiku-4-5", "gpt-6-2-sol", "gpt-6-1-sol"],
+    apiModels: {
+      anthropic: ["claude-sonnet-4-6", "claude-haiku-4-5"],
+      responses: ["gpt-6-2-sol", "gpt-6-1-sol"],
+    },
+    keyUrl: "https://kunavo.com/app/keys",
+    note: L("templates.noteKunavo"),
+  },
   // OpenCode serves each model on one protocol only (docs, 2026-09-25), so the model list
   // follows the protocol. Go refuses requests without x-opencode-session since 2026-09-05;
   // a gateway forward adds it (to Zen as well, which doesn't require it but routes by it).
