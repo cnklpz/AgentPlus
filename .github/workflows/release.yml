@@ -137,6 +137,39 @@ jobs:
           # Adds the signed updater artifacts; kept out of tauri.conf.json so local builds need no key.
           args: ${{ matrix.target && format('--target {0}', matrix.target) || '' }} --config src-tauri/tauri.release.conf.json
 
+      # Tauri notarizes and staples only the .app; the .dmg around it is signed but not
+      # notarized, so Gatekeeper rejects the disk image itself. Notarize and staple it, then
+      # replace the copy tauri-action uploaded. The updater ships the .app.tar.gz, which this
+      # doesn't touch.
+      - name: Notarize and staple the DMG
+        if: runner.os == 'macOS'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          RELEASE: repos/${{ github.repository }}/releases/${{ needs.create-release.outputs.id }}
+        run: |
+          shopt -s nullglob
+          dmgs=(src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg)
+          if [ "${#dmgs[@]}" != 1 ]; then
+            echo "::error::Expected one DMG, found ${#dmgs[@]}"
+            exit 1
+          fi
+          dmg=${dmgs[0]}
+          xcrun notarytool submit "$dmg" --key "$APPLE_API_KEY_PATH" \
+            --key-id "$APPLE_API_KEY" --issuer "$APPLE_API_ISSUER" --wait
+          xcrun stapler staple "$dmg"
+          spctl -a -t open --context context:primary-signature -v "$dmg"
+          name=$(basename "$dmg")
+          old=$(gh api "$RELEASE/assets" --paginate --jq ".[] | select(.name == \"$name\") | .id")
+          if [ -z "$old" ]; then
+            echo "::error::$name is not on the release; tauri-action may have renamed it"
+            exit 1
+          fi
+          gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$old"
+          gh api -X POST "https://uploads.github.com/$RELEASE/assets?name=$name" \
+            -H "Content-Type: application/octet-stream" --input "$dmg" --jq .browser_download_url
+
   # The updater's latest.json from every platform's .sig, once all of them are uploaded. Rerun
   # the failed build job if one fails; this job then runs by itself.
   updater-json:
