@@ -2,6 +2,20 @@
 
 Each version gets one section headed `## <version>`. On release, the text of that section becomes the GitHub release notes and is shown in AgentPlus's in-app update prompt, so it is written in both English and Chinese.
 
+## 0.6.9
+
+- 撤回 0.6.7 的「官方登录混用已失效」提示：Codex 日志显示 26.1212 和 26.1215 上混用仍然有效，Codex 页和供应商编辑里不再提示
+- Codex 注入改名：「连不上 ChatGPT 时快速启动」改为「启动网络异常优化」，「显示本地插件目录」改为「解锁登录功能」（目前解锁的是插件目录），原有设置保持不变
+- 修复「过度」动画下，在弹窗里滚到顶后继续往上滚，弹窗会跳进页面并被截掉一半；展开下拉菜单时滚到边缘，菜单也不再跑偏
+- 动画效果的「丰富」一档改名为「过度」
+- macOS 安装包经过苹果公证，打开时不再被系统拦下
+
+- Withdraws 0.6.7's "the official sign-in mix no longer works" warning: Codex logs show the mix still works on 26.1212 and 26.1215, so the Codex page and the provider dialog no longer warn about it
+- Codex injections are renamed: "Quick start when ChatGPT is unreachable" is now "Startup on network errors", and "Show the local plugin directory" is now "Unlock sign-in features" (for now it unlocks the plugin directory); existing settings are kept
+- Fixes dialogs under Excessive animations: scrolling up past the top of a dialog no longer makes it jump into the page and get cut off, and an open dropdown menu no longer slides out of place when scrolling at an edge
+- The Rich animation level is renamed Excessive
+- The macOS DMG is notarized by Apple, so macOS no longer blocks it on first open
+
 ## 0.6.8
 
 - 归因测试新增 Dubias 指纹库，可选只测 ModelTrace、只测 Dubias 或两个都测；Dubias 指纹库点一下即从 GitHub 下载最新版，覆盖 GPT-6.3 Astra 等新模型。右键菜单里的归因测试入口始终显示，下载后仍不支持的模型会给出提示
