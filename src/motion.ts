@@ -49,6 +49,9 @@ function overflowing(el: HTMLElement) {
   return (oy === "auto" || oy === "scroll") && el.scrollHeight > el.clientHeight + 1;
 }
 
+/** Layers placed with `position: fixed` that can sit inside a scroller (see useFloatingMenu). */
+const FIXED_LAYERS = ".modal-bg, .ctx-menu, .hz-screen, .toast, .dd-float, .combo-menu, [style*='position: fixed']";
+
 let obHost: HTMLElement | null = null;
 let obPull = 0;
 let obRelease = 0;
@@ -81,6 +84,10 @@ function rubberBand(e: WheelEvent) {
   // none can does the innermost scroller at its edge stretch.
   let edge: HTMLElement | null = null;
   for (let n = e.target as HTMLElement | null; n && n !== document.body; n = n.parentElement) {
+    // A fixed layer (a dialog's backdrop, a menu) is the end of the line: the page behind it
+    // must not stretch. Its `scale` would also make the page the layer's containing block, so
+    // the dialog would jump into the page's box and stretch along with it.
+    if (getComputedStyle(n).position === "fixed") break;
     if (!overflowing(n)) continue;
     // Mid-pull the edge being pulled stays the edge, whatever the stretch does to the scroll size.
     const pulled = n === obHost && pulling && stretchDir === (down ? 1 : -1);
@@ -91,7 +98,10 @@ function rubberBand(e: WheelEvent) {
     }
     edge ??= n;
   }
-  if (!edge) return;
+  // Nor does a scroller holding an open fixed layer (a dropdown's menu, a dialog rendered
+  // inside the page): pushing at the edge doesn't scroll, so the menu stays open, and the
+  // stretch would pull it out of place and tear it with the page.
+  if (!edge || edge.querySelector(FIXED_LAYERS)) return;
   const px = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
   const dir = Math.sign(px);
   if (coast && obPull && obHost === edge) {
