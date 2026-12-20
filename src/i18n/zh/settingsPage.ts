@@ -20,7 +20,7 @@ const zh: typeof en = {
   themeDark: "深色",
   motion: "动画效果",
   motionHint: "系统开启「减少动画」时自动减弱。",
-  motionRich: "丰富",
+  motionRich: "过度",
   motionRichHint: "弹性过渡、回弹、涟漪和卡片倾斜",
   motionFull: "标准",
   motionFullHint: "页面和弹窗过渡",

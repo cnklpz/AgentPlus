@@ -18,7 +18,7 @@ export default {
   themeDark: "Dark",
   motion: "Animations",
   motionHint: "Reduced automatically when the system's reduced motion setting is on.",
-  motionRich: "Rich",
+  motionRich: "Excessive",
   motionRichHint: "Spring effects, bounce, ripples and card tilt",
   motionFull: "Standard",
   motionFullHint: "Page and dialog transitions",
