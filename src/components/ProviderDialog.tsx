@@ -522,10 +522,7 @@ export function ProviderDialog({ st, draft, editing, gatewayRoute, onSave, onClo
           hint={officialAuth ? t("providerDialog.officialAuthOn") : t("providerDialog.officialAuthOff")} />
       )}
       {/* The mix needs a ChatGPT sign-in: say so while it is being turned on, not after it didn't work. */}
-      {codex && officialAuth && st.mixUnsupported && (
-        <div className="mix-warn small"><Icon.warn size={14} />{t("providerDialog.mixUnsupported", { version: st.version ?? "" })}</div>
-      )}
-      {codex && officialAuth && !st.mixUnsupported && (st.signIn === "apikey" || st.signIn === "none") && (
+      {codex && officialAuth && (st.signIn === "apikey" || st.signIn === "none") && (
         <div className="mix-warn small"><Icon.warn size={14} />{t(st.signIn === "apikey" ? "providerDialog.mixApiKeySignIn" : "providerDialog.mixNotSignedIn")}</div>
       )}
       {officialAuth && mixOff.length > 0 && (

@@ -183,8 +183,6 @@ export interface AgentState {
   issues?: Issue[];
   /** Codex: how it is signed in. */
   signIn?: SignInMode | null;
-  /** Codex: the installed release no longer honours the official sign-in mix. */
-  mixUnsupported?: boolean;
   /** The agent only uses its own account (Antigravity): no providers can be added. */
   accountOnly?: boolean;
 }
@@ -195,11 +193,10 @@ export type SignInMode = "chatgpt" | "apikey" | "none" | "unknown";
  * Something in an agent's config that differs from how AgentPlus writes it. `kind` is stable:
  * "key-elsewhere" (editing the provider moves its key where AgentPlus keeps keys), "key-missing"
  * (the user adds one), "api-key-sign-in" (sign out in the agent, or turn the sign-in mix off),
- * "not-signed-in", "mix-unsupported" (the installed Codex no longer honours the mix: turn it off).
- * `text` is in the UI language.
+ * "not-signed-in". `text` is in the UI language.
  */
 export interface Issue {
-  kind: "key-elsewhere" | "key-missing" | "api-key-sign-in" | "not-signed-in" | "mix-unsupported";
+  kind: "key-elsewhere" | "key-missing" | "api-key-sign-in" | "not-signed-in";
   provider: string | null;
   text: string;
 }

@@ -47,8 +47,6 @@ pub struct AgentState {
     pub issues: Vec<Issue>,
     /// Codex: how it is signed in ("chatgpt" | "apikey" | "none" | "unknown").
     pub sign_in: Option<String>,
-    /// Codex: the installed release no longer honours the official sign-in mix.
-    pub mix_unsupported: bool,
     /// The agent only uses its own account (Antigravity): no providers can be added.
     pub account_only: bool,
 }
