@@ -1036,23 +1036,77 @@ fn open_window(port: u16, page: Value, taken: &[String], pause: Duration) -> Res
     Ok(None)
 }
 
-/// Waits for Codex windows on the debug port and patches each one.
+/// How many times the patching starts over when Codex drops the connection before any window
+/// was patched.
+const LOST_RETRIES: u32 = 2;
+/// How long the windows may take to show up again after a dropped connection.
+const LOST_WAIT: Duration = Duration::from_secs(15);
+
+/// The connection to a window ended under us: the window reloaded, was replaced, or its
+/// renderer went away. Since 26.1215 Codex sometimes does that right after our reload (on
+/// macOS the connection is reset about a second after `Page.reload`), and the window that
+/// replaces it can be patched like any other.
+fn connection_lost(e: &anyhow::Error) -> bool {
+    use std::io::ErrorKind;
+    use tungstenite::error::ProtocolError;
+    e.chain().any(|c| match c.downcast_ref::<tungstenite::Error>() {
+        Some(tungstenite::Error::ConnectionClosed | tungstenite::Error::AlreadyClosed) => true,
+        Some(tungstenite::Error::Protocol(ProtocolError::ResetWithoutClosingHandshake)) => true,
+        Some(tungstenite::Error::Io(io)) => {
+            matches!(io.kind(), ErrorKind::ConnectionReset | ErrorKind::ConnectionAborted | ErrorKind::BrokenPipe | ErrorKind::UnexpectedEof)
+        }
+        _ => false,
+    })
+}
+
+/// The Codex windows on the debug port, once there are any; None when there are none within `wait`.
+fn wait_for_windows(port: u16, wait: Duration) -> Result<Option<Vec<Value>>> {
+    let t0 = Instant::now();
+    loop {
+        if let Ok(p) = page_targets(port) {
+            if !p.is_empty() {
+                return Ok(Some(p));
+            }
+        }
+        if t0.elapsed() > wait {
+            return Ok(None);
+        }
+        crate::process::pause(Duration::from_millis(500))?;
+    }
+}
+
+/// Waits for Codex windows on the debug port and patches each one. When the connection is
+/// lost before any window was patched (see `connection_lost`), starts over with the windows
+/// there are then.
 pub fn inject(port: u16, port_wait: Duration, want: Patches, on: &dyn Fn(Progress)) -> Result<String> {
     on(Progress::step("port", "active", Some(port.to_string())));
     let t0 = Instant::now();
-    let pages = loop {
-        if let Ok(p) = page_targets(port) {
-            if !p.is_empty() {
-                break p;
-            }
-        }
-        if t0.elapsed() > port_wait {
-            return Err(PortTimeout(port, port_wait).into());
-        }
-        crate::process::pause(Duration::from_millis(500))?;
+    let Some(mut pages) = wait_for_windows(port, port_wait)? else {
+        return Err(PortTimeout(port, port_wait).into());
     };
     on(Progress::step("port", "done", Some(tr!("{} window(s)", "{} 个窗口", pages.len()))));
     crate::applog::info("inject", format!("debug port up after {:.1}s, {} window(s)", t0.elapsed().as_secs_f32(), pages.len()));
+    let mut tries = 0;
+    loop {
+        let mut patched = 0;
+        match patch_windows(port, pages, want, on, &mut patched) {
+            Err(e) if patched == 0 && tries < LOST_RETRIES && connection_lost(&e) => {
+                tries += 1;
+                crate::applog::warn("inject", format!("connection to the Codex window lost before it was patched ({e:#}); starting over ({tries}/{LOST_RETRIES})"));
+                on(Progress::step("patch", "active", Some(crate::i18n::l("The Codex window reloaded; patching it again", "Codex 窗口重新加载了，正在重新注入").into())));
+                pages = match wait_for_windows(port, LOST_WAIT)? {
+                    Some(p) => p,
+                    None => return Err(e),
+                };
+            }
+            r => return r,
+        }
+    }
+}
+
+/// Patches the windows `pages` lists (or the ones there are once the first render settled);
+/// `patched` counts the windows patched so far.
+fn patch_windows(port: u16, pages: Vec<Value>, want: Patches, on: &dyn Fn(Progress), patched: &mut usize) -> Result<String> {
     // Let the first render settle before reloading.
     on(Progress::step("patch", "active", Some(crate::i18n::l("Waiting for the UI to load", "等待界面加载").into())));
     crate::process::pause(Duration::from_secs(2))?;
@@ -1127,6 +1181,7 @@ pub fn inject(port: u16, port_wait: Duration, want: Patches, on: &dyn Fn(Progres
             )));
         };
         done.push(crate::i18n::l("response interception", "响应拦截"));
+        *patched += 1;
         if r.complete {
             lazy = Duration::from_secs(5);
         }
@@ -1251,6 +1306,108 @@ mod tests {
         // The only window with that URL is one already patched in this run.
         let port = fake_debug_port(|| vec!["DONE"], |id| id == "DONE");
         assert!(open_window(port, listed(port, "OLD"), &["DONE".into()], Duration::ZERO).unwrap().is_none());
+    }
+
+    /// A Codex of the chunked layout on a debug port, with one window. The first `drops`
+    /// windows close the connection without a closing handshake when reloaded (as 26.1215 does
+    /// on macOS), and a new window is listed in their place; the next one loads one chunk with
+    /// `chunk` as its body. Returns the port and the bodies the chunk was let through with.
+    fn fake_codex(drops: u32, chunk: &'static str) -> (u16, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+        use std::io::Write;
+        use std::sync::atomic::{AtomicU32, Ordering};
+        use std::sync::{Arc, Mutex};
+        let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let generation = Arc::new(AtomicU32::new(0));
+        let served = Arc::new(Mutex::new(vec![]));
+        let out = served.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut stream = stream.unwrap();
+                let mut head = [0u8; 512];
+                let n = stream.peek(&mut head).unwrap();
+                let line = String::from_utf8_lossy(&head[..n]).lines().next().unwrap_or_default().to_string();
+                let path = line.split(' ').nth(1).unwrap_or_default().to_string();
+                let current = generation.load(Ordering::SeqCst);
+                if path == "/json/list" {
+                    let body = json!([{ "id": format!("W{current}"), "type": "page", "url": "app://-/index.html", "webSocketDebuggerUrl": format!("ws://127.0.0.1:{port}/devtools/page/W{current}") }]).to_string();
+                    let _ = std::io::Read::read(&mut stream, &mut head);
+                    let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+                    continue;
+                }
+                let (generation, served) = (generation.clone(), served.clone());
+                std::thread::spawn(move || {
+                    let mut ws = tungstenite::accept(stream).unwrap();
+                    let reply = |ws: &mut WebSocket<TcpStream>, id: &Value, result: Value| ws.send(Message::Text(json!({ "id": id, "result": result }).to_string())).unwrap();
+                    while let Ok(msg) = ws.read() {
+                        let Ok(text) = msg.to_text() else { continue };
+                        let Ok(req) = serde_json::from_str::<Value>(text) else { continue };
+                        let id = &req["id"];
+                        match req["method"].as_str().unwrap_or_default() {
+                            "Runtime.evaluate" => reply(&mut ws, id, json!({ "result": { "value": [] } })),
+                            "Page.reload" if current < drops => {
+                                // The window goes away: no reply, no close frame.
+                                generation.fetch_add(1, Ordering::SeqCst);
+                                return;
+                            }
+                            "Page.reload" => {
+                                reply(&mut ws, id, json!({}));
+                                let paused = json!({ "method": "Fetch.requestPaused", "params": { "requestId": "R1", "request": { "url": "app://-/assets/async/123.abc.js" }, "responseStatusCode": 200, "responseHeaders": [] } });
+                                ws.send(Message::Text(paused.to_string())).unwrap();
+                            }
+                            "Fetch.getResponseBody" => reply(&mut ws, id, json!({ "body": chunk, "base64Encoded": false })),
+                            "Fetch.fulfillRequest" => {
+                                let body = B64.decode(req["params"]["body"].as_str().unwrap_or_default()).unwrap();
+                                served.lock().unwrap().push(String::from_utf8(body).unwrap());
+                                reply(&mut ws, id, json!({}));
+                            }
+                            "Fetch.continueRequest" => {
+                                served.lock().unwrap().push(chunk.to_string());
+                                reply(&mut ws, id, json!({}));
+                            }
+                            _ => reply(&mut ws, id, json!({})),
+                        }
+                    }
+                });
+            }
+        });
+        (port, out)
+    }
+
+    const FAST_HOOK_1215: &str = r#"var u=t("Wuyk");function d(e){return"chatgpt"===e||"personalAccessToken"===e||"amazonBedrock"===e}t.d(l,{},{B:function(e){return d(e)},U:d})"#;
+
+    #[test]
+    fn a_window_that_drops_the_connection_on_reload_is_patched_again() {
+        let (port, served) = fake_codex(1, FAST_HOOK_1215);
+        let want = Patches { version: codex_version("26.1215.41732.0"), ..FAST };
+        let msg = inject(port, Duration::from_secs(5), want, &|_| {}).unwrap();
+        assert!(msg.contains("Fast"), "{msg}");
+        let served = served.lock().unwrap();
+        assert_eq!(served.len(), 1);
+        assert!(served[0].contains("function d(){return!0/*agentplus-fast*/}"), "{}", served[0]);
+    }
+
+    #[test]
+    fn a_window_that_keeps_dropping_the_connection_fails_the_restart() {
+        let (port, served) = fake_codex(LOST_RETRIES + 1, FAST_HOOK_1215);
+        let want = Patches { version: codex_version("26.1215.41732.0"), ..FAST };
+        let e = inject(port, Duration::from_secs(5), want, &|_| {}).unwrap_err();
+        assert!(connection_lost(&e), "{e:#}");
+        assert!(served.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn only_a_lost_connection_counts_as_one() {
+        use tungstenite::error::ProtocolError;
+        let lost = |e: tungstenite::Error| connection_lost(&anyhow::Error::from(e));
+        assert!(lost(tungstenite::Error::Protocol(ProtocolError::ResetWithoutClosingHandshake)));
+        assert!(lost(tungstenite::Error::ConnectionClosed));
+        assert!(lost(tungstenite::Error::Io(std::io::ErrorKind::ConnectionReset.into())));
+        // Still found under context.
+        assert!(connection_lost(&anyhow::Error::from(tungstenite::Error::AlreadyClosed).context("Page.reload")));
+        assert!(!lost(tungstenite::Error::Io(std::io::ErrorKind::TimedOut.into())));
+        assert!(!connection_lost(&anyhow!("Fetch.enable failed")));
+        assert!(!connection_lost(&TargetGone.into()));
     }
 
     #[test]
