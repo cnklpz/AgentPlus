@@ -160,6 +160,20 @@ pub fn id() -> String {
     }
 }
 
+/// The environment for diagnostics (the exported log's header): `id()`, except that this
+/// machine's own environment is `native` off Windows, where its id "windows" would mislead.
+pub fn diagnostic_id() -> String {
+    diagnostic_name(&id(), cfg!(windows))
+}
+
+fn diagnostic_name(id: &str, on_windows: bool) -> String {
+    if id == WINDOWS && !on_windows {
+        "native".into()
+    } else {
+        id.into()
+    }
+}
+
 pub fn label() -> String {
     match current() {
         Target::Windows => windows_label().into(),
@@ -315,6 +329,13 @@ pub fn test_var(name: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn diagnostics_name_the_native_environment_off_windows() {
+        assert_eq!(diagnostic_name("windows", true), "windows");
+        assert_eq!(diagnostic_name("windows", false), "native");
+        assert_eq!(diagnostic_name("wsl:Ubuntu", true), "wsl:Ubuntu");
+    }
 
     #[test]
     fn writes_require_the_environment_that_supplied_the_draft() {

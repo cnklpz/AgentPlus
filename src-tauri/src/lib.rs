@@ -822,7 +822,7 @@ environment: {}
             std::env::consts::ARCH,
             os_version(),
             if i18n::is_en() { "en" } else { "zh" },
-            env::id(),
+            env::diagnostic_id(),
         );
         header.push_str("agents:
 ");
