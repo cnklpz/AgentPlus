@@ -179,7 +179,8 @@ async fn restart_agent(agent: String, on_progress: tauri::ipc::Channel<process::
                 res => break (r, Some(res.map_err(logged)?)),
             }
         };
-        let mut msg = if let Some(m) = injected {
+        let mut msg = if let Some(mut m) = injected {
+            m.push_str(&adapters::codex::fast_hint().unwrap_or_default());
             m
         } else if r.was_running {
             i18n::l("Restarted", "已重启").into()

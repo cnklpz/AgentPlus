@@ -1063,8 +1063,8 @@ pub fn state(inst: &Install) -> AgentState {
             l("When on, model_provider stays agentplus and switching providers only changes its base URL and API key, so sessions don't disappear from Codex's recent list and archive after a switch. Turning it on copies the current provider over; turning it off points model_provider back at the current provider.",
               "开启后 model_provider 固定为 agentplus，切换供应商只改它的地址和密钥，会话不会因为切换而从 Codex 的最近列表和归档里消失。开启时会把当前供应商复制过去；关闭时 model_provider 改回当前供应商。"), fixed),
         bool_setting("fast_inject", "Fast", l("Show Fast in Codex", "在 Codex 中显示 Fast"),
-            l("Codex only shows Fast when signed in with a ChatGPT account and hides it for custom providers. When on, restarting Codex through AgentPlus launches it with a debug port and lifts this restriction when the UI loads.",
-              "Codex 只在 ChatGPT 账号登录时显示 Fast，用自定义供应商会被隐藏。开启后，通过 AgentPlus 重启 Codex 时会带调试端口启动，并在界面加载时去掉这条限制。"), inject),
+            l("Codex only shows Fast when signed in with a ChatGPT account and hides it for custom providers. When on, restarting Codex through AgentPlus launches it with a debug port and lifts this restriction when the UI loads. Fast still shows only for models with Fast among their speed modes.",
+              "Codex 只在 ChatGPT 账号登录时显示 Fast，用自定义供应商会被隐藏。开启后，通过 AgentPlus 重启 Codex 时会带调试端口启动，并在界面加载时去掉这条限制。Fast 仍然只对速度模式里有 Fast 的模型显示。"), inject),
         bool_setting("fast_default", "Fast", l("Use Fast by default", "默认使用 Fast"),
             l("Writes service_tier = \"priority\" (the same value Codex writes when you pick Fast). The provider must support the priority tier.",
               "写入 service_tier = \"priority\"（与 Codex 自己切换 Fast 时写入的值相同）。供应商需要支持 priority 档位。"), is_fast_tier(&tier)),
@@ -1706,6 +1706,31 @@ pub fn ui_patches() -> crate::cdp::Patches {
     crate::cdp::Patches { fast, full_names, quota, usage_banner, short_names, smooth_scroll, quick_start, local_plugins, version: None }
 }
 
+/// The Fast injection only lifts the sign-in check: Codex's speed menu is Standard plus the
+/// speed modes the current model's catalog entry lists in `service_tiers`, so a model without
+/// Fast there still shows no Fast. A model AgentPlus added has none until it is picked under
+/// the model's speed modes. Returns a note for the restart result when that is the case.
+pub fn fast_hint() -> Option<String> {
+    if !ui_patches().fast {
+        return None;
+    }
+    let (doc, _) = load_doc().ok()?;
+    let (_, catalog, _) = load_catalog(&doc)?;
+    fast_hint_for(&doc, &catalog)
+}
+
+fn fast_hint_for(doc: &DocumentMut, catalog: &Value) -> Option<String> {
+    let model = doc.get("model").and_then(|v| v.as_str())?;
+    let entry = catalog.get("models")?.as_array()?.iter().find(|m| m.get("slug").and_then(|s| s.as_str()) == Some(model))?;
+    let fast = read_tiers(entry).is_some_and(|t| t.as_array().is_some_and(|a| a.iter().any(|x| x == FAST_TIER)));
+    (!fast).then(|| {
+        tr!(
+            "; the current model {model} has no Fast speed mode in the model list, so Codex shows no Fast for it (edit the model and turn on Fast under Speed modes)",
+            "；当前模型 {model} 在模型列表里没有 Fast 速度模式，Codex 不会为它显示 Fast（编辑这个模型，在「速度模式」里勾上 Fast）"
+        )
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1738,6 +1763,25 @@ mod tests {
             .map(|m| (m.id, m.tags.into_iter().map(|t| t.id).collect::<Vec<_>>()))
             .collect::<Vec<_>>();
         assert_eq!(tags, [("a".into(), vec![]), ("day".into(), vec!["codex-hidden".to_string()]), ("mine".into(), vec!["custom".to_string()])]);
+    }
+
+    #[test]
+    fn fast_hint_names_a_current_model_without_fast() {
+        let doc = |model: &str| format!("model = \"{model}\"\n").parse::<DocumentMut>().unwrap();
+        let catalog = json!({ "models": [
+            { "slug": "gpt-x", "service_tiers": [{ "id": "priority", "name": "Fast", "description": "" }] },
+            { "slug": "old-x", "service_tiers": [], "additional_speed_tiers": ["fast"] },
+            { "slug": "mine", "service_tiers": [] },
+            { "slug": "ultra", "service_tiers": [{ "id": "ultrafast", "name": "Ultrafast", "description": "" }] },
+        ] });
+        assert_eq!(fast_hint_for(&doc("gpt-x"), &catalog), None);
+        assert_eq!(fast_hint_for(&doc("old-x"), &catalog), None, "the older marker counts");
+        let hint = fast_hint_for(&doc("mine"), &catalog).unwrap();
+        assert!(hint.contains("mine") && hint.contains("速度模式"), "{hint}");
+        assert!(fast_hint_for(&doc("ultra"), &catalog).is_some(), "Ultrafast alone isn't Fast");
+        // Nothing to say without a model, or for one the catalog doesn't have.
+        assert_eq!(fast_hint_for(&DocumentMut::new(), &catalog), None);
+        assert_eq!(fast_hint_for(&doc("elsewhere"), &catalog), None);
     }
 
     #[test]
