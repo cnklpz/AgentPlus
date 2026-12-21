@@ -2,6 +2,18 @@
 
 Each version gets one section headed `## <version>`. On release, the text of that section becomes the GitHub release notes and is shown in AgentPlus's in-app update prompt, so it is written in both English and Chinese.
 
+## 0.6.10
+
+- 修复 Codex 26.1215 上重启时偶尔报「WebSocket protocol error: Connection reset without closing handshake」：注入时窗口断开连接会自动重新注入
+- 当前模型的速度模式里没有 Fast 时，重启结果会提示在哪里打开；Codex 只对速度模式里有 Fast 的模型显示 Fast
+- 跟进 Dubias 最新的评分代码，指纹库可以重新从 GitHub 下载（新增 Gemini Helium）
+- 导出的诊断日志在 macOS 和 Linux 上不再把本机环境写成 windows
+
+- Fixes restarts on Codex 26.1215 that sometimes failed with "WebSocket protocol error: Connection reset without closing handshake": when the window drops the connection during patching, it is patched again
+- When the current model has no Fast among its speed modes, the restart result says where to turn it on; Codex shows Fast only for models that have it
+- Follows Dubias's newest scoring code, so its fingerprint bank can be downloaded from GitHub again (adds Gemini Helium)
+- Exported diagnostic logs no longer name this machine's environment "windows" on macOS and Linux
+
 ## 0.6.9
 
 - 撤回 0.6.7 的「官方登录混用已失效」提示：Codex 日志显示 26.1212 和 26.1215 上混用仍然有效，Codex 页和供应商编辑里不再提示
