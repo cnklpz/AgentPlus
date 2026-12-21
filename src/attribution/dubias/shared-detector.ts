@@ -16,8 +16,9 @@ export interface SharedDetector {
   model_ids:string[]
   response_counts:number[]
   rerank?:Matrix
+  rerank_version?:1|2
   calibration_sha256?:string|null
-  calibration?:null|{schema:'shared-confidence-v2';method:'ranking-temperature';tau:number;rerank_tau?:number;
+  calibration?:null|{schema:'shared-confidence-v2';method:'ranking-temperature';tau:number;rerank_tau?:number;transition_tau?:number;
     binding:{base_sha256:string;reference_sha256:string;model_ids:string[]};calibration_run:string}
   ranker:{head_params:Preprocessing;full_params:Preprocessing;lda_weights:Matrix;lda_bias:Vector;
     references:Matrix[];bank:{hellinger:FeatureBank;ordered_blocks:FeatureBank & {environment_centroids:Matrix[]}}
@@ -75,10 +76,16 @@ export function nearestModels(artifact:SharedDetector,count=5) {
   })
 }
 
+export function rankingTemperature(artifact:SharedDetector) {
+  const head=artifact.calibration
+  if (!artifact.rerank) return head?.tau
+  return artifact.rerank_version===2 ? head?.transition_tau : head?.rerank_tau
+}
+
 /** Closed-set probabilities from the calibration bound to this ranker; null when none matches. */
 export function calibrateRanking(ranking:Vector,artifact:SharedDetector):Vector|null {
   const head=artifact.calibration,binding=head?.binding
-  const tau=artifact.rerank?head?.rerank_tau:head?.tau
+  const tau=rankingTemperature(artifact)
   if(tau===undefined || !head || !binding || head.schema!=='shared-confidence-v2' || head.method!=='ranking-temperature' ||
     !Number.isFinite(tau) || tau<.001 || tau>1000 ||
     binding.base_sha256!==artifact.base_sha256 || binding.reference_sha256!==artifact.source_reference_sha256 ||
@@ -91,7 +98,7 @@ export function calibrateRanking(ranking:Vector,artifact:SharedDetector):Vector|
 
 export function rankSharedNumbers(numbers:Matrix,artifact:SharedDetector):Vector {
   const scores=baseRanking(numbers,artifact.ranker)
-  return artifact.rerank?rerank(scores,numbers,artifact.rerank):scores
+  return artifact.rerank?rerank(scores,numbers,artifact.rerank,artifact.rerank_version??1):scores
 }
 
 export function baseRanking(numbers:Matrix,a:SharedDetector['ranker']):Vector {
@@ -192,7 +199,7 @@ export function analyzeSharedOutputs(outputs:Output[],bank:Bank,artifact:SharedD
     probability_status:probabilities?'reference_calibrated':'unavailable',
     probability_scope:probabilities?'reference-closed-set':null,
     calibration:probabilities?{method:artifact.calibration!.method,run:artifact.calibration!.calibration_run,
-      tau:artifact.rerank?artifact.calibration!.rerank_tau!:artifact.calibration!.tau,sha256:artifact.calibration_sha256??null}:null,
+      tau:rankingTemperature(artifact)!,sha256:artifact.calibration_sha256??null}:null,
     evidence:{insufficient:true,
       label:probabilities?'库内校准排名':'未校准排名',
       reason:probabilities?'置信度是参考库内的闭集相对概率，不包含库外模型。':'校准参数与当前检测器不匹配，置信度不可用。候选顺序由排名分数决定。',

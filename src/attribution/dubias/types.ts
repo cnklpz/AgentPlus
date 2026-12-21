@@ -18,6 +18,7 @@ export interface Bank {
 }
 
 export interface Analysis {
+  model_version?: { base_sha256: string };
   prediction: string;
   prediction_name: string;
   probability: number | null;

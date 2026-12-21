@@ -1,6 +1,6 @@
 {
- "commit": "99c77bca4a9e07c9d17b9f3e44fd0c274e3356b7",
- "builtAt": "2026-12-17T10:18:43.421Z",
+ "commit": "a948d008d14359abe101cb0945b7f27c524a62ba",
+ "builtAt": "2026-12-18T17:45:14.810Z",
  "cases": [
   {
    "name": "three answers of one model",
@@ -23,43 +23,43 @@
    "results": [
     {
      "model": "gpt-6.3-astra",
-     "probability": 0.9999296118830975
+     "probability": 0.9999707616239383
     },
     {
      "model": "gpt-6-astra",
-     "probability": 0.00003732011182555239
+     "probability": 0.000013040344448015893
     },
     {
      "model": "gpt-6.2-astra",
-     "probability": 0.000020847009250173394
-    },
-    {
-     "model": "step-5",
-     "probability": 0.000006706244291315874
+     "probability": 0.00000806305579151727
     },
     {
      "model": "gpt-6.2-sol",
-     "probability": 0.0000037969736690924527
+     "probability": 0.000003362175934596365
+    },
+    {
+     "model": "step-5",
+     "probability": 0.0000032176634535032972
     },
     {
      "model": "gpt-6.1-terra",
-     "probability": 3.837062032660676e-7
+     "probability": 3.995872836138989e-7
     },
     {
      "model": "deepseek-v4.1-flash-1017",
-     "probability": 3.6555103459586384e-7
+     "probability": 3.4198125418638287e-7
     },
     {
      "model": "deepseek-v4.1-flash-1214",
-     "probability": 3.139214255951111e-7
+     "probability": 3.0261236410391515e-7
     },
     {
      "model": "glm-5.4",
-     "probability": 1.4553401700169043e-7
+     "probability": 1.3870038316492738e-7
     },
     {
      "model": "claude-fable-5.2",
-     "probability": 1.190871849719779e-7
+     "probability": 1.0185720948384793e-7
     }
    ]
   },
@@ -84,43 +84,43 @@
    "results": [
     {
      "model": "deepseek-v4-pro",
-     "probability": 0.5970158453527628
+     "probability": 0.563143573589675
     },
     {
      "model": "claude-opus-5.5",
-     "probability": 0.32120219599269195
-    },
-    {
-     "model": "gpt-6-astra",
-     "probability": 0.04066138146891347
-    },
-    {
-     "model": "claude-fable-5.2",
-     "probability": 0.010014533004056157
-    },
-    {
-     "model": "gpt-6.2-sol",
-     "probability": 0.005843554270334019
+     "probability": 0.419501455052141
     },
     {
      "model": "glm-5.4",
-     "probability": 0.005151677314610271
+     "probability": 0.00482290212799512
     },
     {
-     "model": "gpt-6.3-astra",
-     "probability": 0.0035053439233830408
+     "model": "claude-fable-5.2",
+     "probability": 0.002781378605801594
     },
     {
-     "model": "deepseek-v4-pro-0813",
-     "probability": 0.0019139302906927061
+     "model": "gpt-6-astra",
+     "probability": 0.0018025504538286652
     },
     {
      "model": "kimi-k3.1-pro",
-     "probability": 0.0018936268640190545
+     "probability": 0.0010153247526761766
+    },
+    {
+     "model": "deepseek-v4-pro-0813",
+     "probability": 0.0008756017317397988
     },
     {
      "model": "deepseek-v4-flash-0731",
-     "probability": 0.0016846006383355225
+     "probability": 0.0008556308448310335
+    },
+    {
+     "model": "ergo-1.0",
+     "probability": 0.0008146054081112256
+    },
+    {
+     "model": "minimax-m3.1-flash",
+     "probability": 0.0007397207317927433
     }
    ]
   },
@@ -221,11 +221,11 @@
      "probability": null
     },
     {
-     "model": "claude-sonnet-5",
+     "model": "glm-5.4",
      "probability": null
     },
     {
-     "model": "glm-5.4",
+     "model": "claude-sonnet-5",
      "probability": null
     },
     {

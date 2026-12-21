@@ -50,14 +50,14 @@ sources, regenerate the fixture, and review `ALIASES` in `bank.ts`.
 [Dubias](https://github.com/Ikaleio/dubias) (formerly lm-detector) by Ikaleio, under the MIT
 License (`dubias/LICENSE-dubias.txt`; the notice names xqy2006 as copyright holder), adds models
 within days of their release. Its code is copied verbatim into `dubias/`, from commit
-`99c77bca4a9e07c9d17b9f3e44fd0c274e3356b7` (`DUBIAS_SOURCE` in `dubias.ts`):
+`a948d008d14359abe101cb0945b7f27c524a62ba` (`DUBIAS_SOURCE` in `dubias.ts`):
 
 | File here | Upstream file | Git blob id |
 |---|---|---|
-| `dubias/shared-detector.ts` | `shared/shared-detector.ts` | `33236f3df6ff517b5944f1adcc2c94824271e9ab` |
+| `dubias/shared-detector.ts` | `shared/shared-detector.ts` | `d172b62c963a073f1e5f70a7c6ca84af8e00a9fb` |
 | `dubias/positional.ts` | `shared/positional.ts` | `5b548a8e95ab143638ba1e872fb10b599cabc99f` |
-| `dubias/rerank.ts` | `shared/rerank.ts` | `8381324db9770d5209af113a07c8ee3349e9d5e0` |
-| `dubias/rerank-wasm.ts` | `shared/rerank-wasm.ts` | `029dd2f8f38c1456d2b7fec6d2770f878e82ed7b` |
+| `dubias/rerank.ts` | `shared/rerank.ts` | `0806afc2e97ac63402e80f44968173191b7f19b4` |
+| `dubias/rerank-wasm.ts` | `shared/rerank-wasm.ts` | `569602666519e54d044fde8a4b3b8633d16bf4a2` |
 | `dubias/detector-codec.ts` | `shared/detector-codec.ts` | `1f112f3b0ef949ee7e76d979439af72e9960a074` |
 | `dubias/fingerprint-core.js` | `shared/fingerprint-core.js` | `14165081d6fb4f6bfffff82351601e2408298527` |
 | `dubias/challenge-browser.js` | `shared/challenge-browser.js` | `1057a1aa57711b8163c31d37a7c7374d1d7df745` |

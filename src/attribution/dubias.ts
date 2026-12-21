@@ -11,7 +11,7 @@ import type { BankModel } from "./dubias/types";
 /** Where the copied scoring code comes from. The backend's `SCORING_FILES` names the same files. */
 export const DUBIAS_SOURCE = {
   repository: "https://github.com/Ikaleio/dubias",
-  commit: "99c77bca4a9e07c9d17b9f3e44fd0c274e3356b7",
+  commit: "a948d008d14359abe101cb0945b7f27c524a62ba",
 } as const;
 
 /** The downloaded bank, ready to score. */

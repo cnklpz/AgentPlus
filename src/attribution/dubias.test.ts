@@ -21,10 +21,10 @@ const fs: { readFileSync(path: string, encoding?: "utf8"): string & Uint8Array; 
 
 /** Git blob ids at `DUBIAS_SOURCE.commit`, as the backend's `SCORING_FILES` lists them. */
 const COPIED: [string, string, string][] = [
-  ["shared-detector.ts", sharedDetector, "33236f3df6ff517b5944f1adcc2c94824271e9ab"],
+  ["shared-detector.ts", sharedDetector, "d172b62c963a073f1e5f70a7c6ca84af8e00a9fb"],
   ["positional.ts", positional, "5b548a8e95ab143638ba1e872fb10b599cabc99f"],
-  ["rerank.ts", rerank, "8381324db9770d5209af113a07c8ee3349e9d5e0"],
-  ["rerank-wasm.ts", rerankWasm, "029dd2f8f38c1456d2b7fec6d2770f878e82ed7b"],
+  ["rerank.ts", rerank, "0806afc2e97ac63402e80f44968173191b7f19b4"],
+  ["rerank-wasm.ts", rerankWasm, "569602666519e54d044fde8a4b3b8633d16bf4a2"],
   ["detector-codec.ts", detectorCodec, "1f112f3b0ef949ee7e76d979439af72e9960a074"],
   ["fingerprint-core.js", fingerprintCore, "14165081d6fb4f6bfffff82351601e2408298527"],
   ["challenge-browser.js", challengeBrowser, "1057a1aa57711b8163c31d37a7c7374d1d7df745"],

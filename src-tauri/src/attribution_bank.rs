@@ -22,10 +22,10 @@ pub const REPOSITORY_URL: &str = "https://github.com/Ikaleio/dubias";
 /// Git blob ids of the scoring files copied into `src/attribution/dubias`, at the commit
 /// `DUBIAS_SOURCE` in `src/attribution/dubias.ts` names. Keep the two in step.
 const SCORING_FILES: &[(&str, &str)] = &[
-    ("shared-detector.ts", "33236f3df6ff517b5944f1adcc2c94824271e9ab"),
+    ("shared-detector.ts", "d172b62c963a073f1e5f70a7c6ca84af8e00a9fb"),
     ("positional.ts", "5b548a8e95ab143638ba1e872fb10b599cabc99f"),
-    ("rerank.ts", "8381324db9770d5209af113a07c8ee3349e9d5e0"),
-    ("rerank-wasm.ts", "029dd2f8f38c1456d2b7fec6d2770f878e82ed7b"),
+    ("rerank.ts", "0806afc2e97ac63402e80f44968173191b7f19b4"),
+    ("rerank-wasm.ts", "569602666519e54d044fde8a4b3b8633d16bf4a2"),
     ("detector-codec.ts", "1f112f3b0ef949ee7e76d979439af72e9960a074"),
     ("fingerprint-core.js", "14165081d6fb4f6bfffff82351601e2408298527"),
     ("challenge-browser.js", "1057a1aa57711b8163c31d37a7c7374d1d7df745"),
