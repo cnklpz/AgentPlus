@@ -2,6 +2,18 @@
 
 Each version gets one section headed `## <version>`. On release, the text of that section becomes the GitHub release notes and is shown in AgentPlus's in-app update prompt, so it is written in both English and Chinese.
 
+## 0.7.0
+
+- ModelTrace 升级到最新指纹库（新增 `gpt-6.3-astra`，共 23 个候选模型），并支持像 Dubias 一样从 GitHub 点击「检查更新」拉取最新指纹库
+- 归因测试支持选择请求模型和跨当前 Agent、供应商库及其他 Agent 选择供应商，支持多选进行并发批量测试，并可展开查看每个供应商的实时输出与详细评分；「供应商」页顶部同步增加归因测试入口
+- 新增定时归因测试：支持按预设或自定义分钟周期在后台持续巡检（关闭弹窗或最小化到托盘仍照常运行），结果自动记入历史记录并标注「定时」
+- 供应商卡片与模型列表行直接显示最近一次定时测试的状态标签（命中概率、疑似替换模型或定时监控中），点击即可打开归因详情；手动测试不占用卡片和列表位置
+
+- Updates ModelTrace to its newest fingerprint bank (adds `gpt-6.3-astra`, 23 candidates) and supports checking for and downloading newer banks from GitHub just like Dubias
+- Adds model selection and multi-provider selection (across the current agent, provider library, and other agents) with concurrent batch attribution tests and expandable per-provider live output and scoring details; adds an Attribution test button to the Providers page
+- Adds scheduled attribution tests that run on a preset or custom minute interval in the background while AgentPlus stays open (including in the system tray), saving results to History with a Scheduled badge
+- Shows the latest scheduled test status directly on provider cards and model list rows (match probability, suspected model mismatch, or active monitoring), clickable to open the test dialog; manual runs are not shown there
+
 ## 0.6.10
 
 - 修复 Codex 26.1215 上重启时偶尔报「WebSocket protocol error: Connection reset without closing handshake」：注入时窗口断开连接会自动重新注入
