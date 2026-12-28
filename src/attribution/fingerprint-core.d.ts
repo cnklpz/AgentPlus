@@ -50,6 +50,7 @@ export interface GlobalAnalysis {
   runner_up_probability: number;
   rival_dominance_ratio: number;
   unknown_dominance_ratio: number;
+  decision_checks?: { tau_abs: boolean; dom_rival: boolean; dom_u: boolean };
   operating_point: string;
   thresholds: { tau_abs: number; dom_rival: number; dom_u: number };
   used_outputs: number;

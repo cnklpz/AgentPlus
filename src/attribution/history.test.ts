@@ -36,7 +36,7 @@ describe("history entries", () => {
     expect(rank).toBeGreaterThan(1);
     expect(e.scores!.own).toEqual({ probability: want[rank - 1].probability, rank });
     expect(e.scores!.top.map((x) => x.model)).toEqual(want.slice(0, 3).map((x) => x.model));
-    expect(e.scores!.candidates).toBe(22);
+    expect(e.scores!.candidates).toBe(23);
     const ref = c.result as { unknown_probability: number; reject_reason: string | null };
     expect(e.scores!.unknown).toBeCloseTo(ref.unknown_probability, 12);
     expect(e.scores!.decision).toEqual({ accepted: false, model: null, reason: "outsideLibrary" });

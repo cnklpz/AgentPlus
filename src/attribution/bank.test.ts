@@ -33,8 +33,8 @@ describe("bundled bank", () => {
   it("loads and validates", async () => {
     const b = await loadBank();
     expect(b.models.map((m) => m.id)).toEqual(bank.models.map((m) => m.id));
-    expect(b.models).toHaveLength(22);
-    expect(b.models.map((m) => m.id)).toEqual(expect.arrayContaining(["gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-sol", "gpt-6.1-terra"]));
+    expect(b.models).toHaveLength(23);
+    expect(b.models.map((m) => m.id)).toEqual(expect.arrayContaining(["gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-sol", "gpt-6.1-terra"]));
     expect(new Set(b.models.map((m) => m.family))).toEqual(new Set(["gpt", "claude"]));
   });
 });

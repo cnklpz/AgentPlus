@@ -21,6 +21,7 @@ interface Props {
   onImportLink: () => void;
   onTestAll: () => void;
   onTestOne: (url: string) => void;
+  onAttribution?: () => void;
   envLabel: string;
 }
 
@@ -30,7 +31,7 @@ const FILTERS: [Filter, TKey][] = [["all", "providersHub.filterAll"], ["used", "
 
 
 /** Every provider in one place, by station (host) and its groups. Address and key live here; model lists live in each agent. */
-export function ProvidersHub({ agents, stations, viaGateway, latency, selected, onSelect, onAdd, onImportLink, onTestAll, onTestOne, envLabel }: Props) {
+export function ProvidersHub({ agents, stations, viaGateway, latency, selected, onSelect, onAdd, onImportLink, onTestAll, onTestOne, onAttribution, envLabel }: Props) {
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
   const shown = writableAgents(agents);
@@ -59,6 +60,7 @@ export function ProvidersHub({ agents, stations, viaGateway, latency, selected, 
             <h1>{t("common.providers")}</h1>
             <span className="muted small hint">{t("providersHub.intro", { env: envLabel })}</span>
           </div>
+          {onAttribution && <button className="btn" onClick={onAttribution}><Icon.pulse />{t("app.attributionTest")}</button>}
           <button className="btn" onClick={onTestAll}><Icon.pulse />{t("providersHub.testLatency")}</button>
           <button className="btn" onClick={onImportLink} title={t("providersHub.importLinkHint")}><Icon.link />{t("providersHub.importLink")}</button>
           <button className="btn primary" onClick={onAdd}><Icon.plus />{t("common.addProvider")}</button>

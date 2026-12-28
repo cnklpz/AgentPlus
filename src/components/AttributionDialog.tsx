@@ -1,19 +1,32 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { type AttributionBankProgress, type AttributionLive, type AttributionTarget, api } from "../api";
-import { BANK_SOURCE, type Bank, type Match, loadBank, matchCandidate } from "../attribution/bank";
+import { BANK_SOURCE, type Match, type ModelTraceData, loadModelTrace, matchCandidate } from "../attribution/bank";
+import { type BatchEnginePlan, type BatchItemState, type BatchTask, runBatchAttribution } from "../attribution/batch";
 import { AttributionError } from "../attribution/core";
 import { DUBIAS_SOURCE, type DubiasData, loadDubias, matchDubias } from "../attribution/dubias";
-import { ENGINE_NAMES, type Engine, type EngineId, modelTraceEngine } from "../attribution/engines";
+import { ENGINE_NAMES, type EngineId, modelTraceEngine } from "../attribution/engines";
 import { type HistoryEntry, type ResultSummary, engineOf, historyEntry, outcome, parseHistory, summarize } from "../attribution/history";
-import { CancelToken, RUN_CHOICES, type RunReport, type Runs, type SampleRow, runAttribution } from "../attribution/run";
+import { type AttributionProviderOption, collectModelSuggestions, providerKey } from "../attribution/providers";
+import { CancelToken, RUN_CHOICES, type Runs, type SampleRow } from "../attribution/run";
+import {
+  type AttributionSchedule,
+  INTERVAL_PRESETS,
+  MAX_INTERVAL_MIN,
+  MIN_INTERVAL_MIN,
+  SCHEDULE_MODES,
+  type ScheduleMode,
+  clampInterval,
+} from "../attribution/schedule";
+import { attributionScheduler } from "../attribution/scheduler";
 import license from "../attribution/LICENSE-ModelTrace.txt?raw";
 import dubiasLicense from "../attribution/dubias/LICENSE-dubias.txt?raw";
 import { API_LABEL } from "../draft";
 import { locale, t, tn, useLang } from "../i18n";
 import { scrub } from "../privacy";
 import { errText } from "../util";
+import { ComboBox } from "./ComboBox";
 import { ask } from "./Confirm";
-import { Seg } from "./controls";
+import { Seg, Switch } from "./controls";
 import { Icon } from "./icons";
 import { Modal } from "./Modal";
 
@@ -27,12 +40,20 @@ interface Props {
   names: Record<string, string>;
   /** Whether a provider has changes not applied yet (the test only uses the saved config). */
   pending: (provider: string) => boolean;
+  /** Selectable providers across the current agent, library, and other agents. */
+  providerOptions?: AttributionProviderOption[];
+  /** Initial selected provider key (`${agent}:${provider}`). */
+  initialProviderKey?: string;
+  /** Known catalog models (e.g. Codex shared catalog) for model suggestions. */
+  catalogModels?: string[];
+  /** Notifies parent when history changes so provider cards and model rows refresh immediately. */
+  onHistoryChange?: (entries: HistoryEntry[]) => void;
   onClose: () => void;
 }
 
 /** Which banks a test scores against. */
-type Mode = EngineId | "both";
-const MODES: readonly Mode[] = ["modeltrace", "dubias", "both"];
+type Mode = ScheduleMode;
+const MODES: readonly Mode[] = SCHEDULE_MODES;
 const enginesOf = (m: Mode): EngineId[] => (m === "both" ? ["modeltrace", "dubias"] : [m]);
 
 const fmt = (p: number) => p.toLocaleString(locale(), { style: "percent", minimumFractionDigits: 1, maximumFractionDigits: 1 });
@@ -41,7 +62,13 @@ const pct = (p: number | null) => (p === null ? "—" : p > 0 && p < 0.0005 ? t(
 const secs = (ms: number) => (ms / 1000).toLocaleString(locale(), { maximumFractionDigits: 1 });
 const mb = (bytes: number) => (bytes / (1 << 20)).toLocaleString(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const day = (iso: string) => (iso ? new Date(iso).toLocaleDateString(locale()) : "");
-const apiLabel = (api: string) => API_LABEL[api as keyof typeof API_LABEL];
+const apiLabel = (api: string) => API_LABEL[api as keyof typeof API_LABEL] ?? api;
+
+function formatInterval(minutes: number): string {
+  if (minutes >= 1440 && minutes % 1440 === 0) return tn("attributionDialog.scheduleEveryDay", minutes / 1440);
+  if (minutes >= 60 && minutes % 60 === 0) return t("attributionDialog.scheduleEveryHour", { n: minutes / 60 });
+  return t("attributionDialog.scheduleEveryMin", { n: minutes });
+}
 
 function errorOf(e: unknown): string {
   if (e instanceof AttributionError) {
@@ -87,57 +114,118 @@ function appendLog(logs: LogSample[], index: number, e: AttributionLive): LogSam
   return at < 0 ? [...logs, cur] : logs.map((l, i) => (i === at ? cur : l));
 }
 
-type View = "test" | "history";
+type View = "test" | "schedule" | "history";
+
+/** The ModelTrace bank: loading (null), loaded, or unreadable. */
+export type ModelTraceState = ModelTraceData | null | { error: string };
+const mtData = (m: ModelTraceState): ModelTraceData | null => (m && !("error" in m) ? m : null);
 
 /** The Dubias bank: loading (undefined), not downloaded (null), loaded, or unreadable. */
 export type DubiasState = DubiasData | null | undefined | { error: string };
 const dubiasData = (d: DubiasState): DubiasData | null => (d && !("error" in d) ? d : null);
 
+type TargetEntry = { target: AttributionTarget } | { error: string } | "loading";
+
 /**
- * Sends N fingerprint challenges to one model of one provider and shows how its answers match
- * a fingerprint bank: ModelTrace's (built in), Dubias's (downloaded from GitHub), or both.
+ * Sends N fingerprint challenges to one or more providers and shows how each provider's
+ * answers match ModelTrace, Dubias, or both — interactively, in batch, or on a schedule.
  */
-export function AttributionDialog({ agent, provider, model, names, pending, onClose }: Props) {
+export function AttributionDialog({
+  agent,
+  provider,
+  model: initialModel,
+  names,
+  pending,
+  providerOptions,
+  initialProviderKey,
+  catalogModels = [],
+  onHistoryChange,
+  onClose,
+}: Props) {
   const lang = useLang();
   const [view, setView] = useState<View>("test");
-  const [target, setTarget] = useState<AttributionTarget | null>(null);
-  const [targetError, setTargetError] = useState<string | null>(null);
-  const [mt, setMt] = useState<Bank | { error: string } | null>(null);
+  const [model, setModel] = useState(initialModel);
+
+  const options = useMemo<AttributionProviderOption[]>(() => {
+    if (providerOptions && providerOptions.length > 0) return providerOptions;
+    const key = providerKey(agent, provider);
+    return [{
+      key,
+      agent,
+      agentName: agent,
+      provider,
+      name: names[provider] ?? provider,
+      api: "",
+      baseUrl: null,
+      models: initialModel ? [initialModel] : [],
+      pending: pending(provider),
+      group: "current",
+    }];
+  }, [providerOptions, agent, provider, names, initialModel, pending]);
+
+  const defaultKey = initialProviderKey && options.some((o) => o.key === initialProviderKey)
+    ? initialProviderKey
+    : options[0]?.key ?? providerKey(agent, provider);
+
+  const [selectedKeys, setSelectedKeys] = useState<string[]>(() => (defaultKey ? [defaultKey] : []));
+  const selectedOptions = useMemo(
+    () => selectedKeys.map((k) => options.find((o) => o.key === k)).filter((x): x is AttributionProviderOption => !!x),
+    [selectedKeys, options],
+  );
+
+  // Resolved targets keyed by `${opt.key}|${model}|${lang}`
+  const [targets, setTargets] = useState<Record<string, TargetEntry>>({});
+  const targetCacheKey = (opt: AttributionProviderOption) => `${opt.key}|${model.trim()}|${lang}`;
+
+  const [mt, setMt] = useState<ModelTraceState>(null);
   const [dubias, setDubias] = useState<DubiasState>(undefined);
-  const [download, setDownload] = useState<{ progress: AttributionBankProgress | null } | null>(null);
-  const [downloadNote, setDownloadNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const [dlMt, setDlMt] = useState<{ progress: AttributionBankProgress | null } | null>(null);
+  const [dlMtNote, setDlMtNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const [dlDb, setDlDb] = useState<{ progress: AttributionBankProgress | null } | null>(null);
+  const [dlDbNote, setDlDbNote] = useState<{ ok: boolean; text: string } | null>(null);
+
   const [mode, setMode] = useState<Mode>("modeltrace");
   /** The user chose a mode: it is no longer picked for them. */
   const picked = useRef(false);
   const [runs, setRuns] = useState<Runs>(3);
-  const [reports, setReports] = useState<Partial<Record<EngineId, RunReport>>>({});
-  const [logs, setLogs] = useState<Partial<Record<EngineId, LogSample[]>>>({});
-  /** The bank whose samples are on their way. */
-  const [runningEngine, setRunningEngine] = useState<EngineId | null>(null);
-  /** What each report was compared as (fixed at the start of the run). */
+
+  // Batch / single run results
+  const [batchItems, setBatchItems] = useState<BatchItemState[]>([]);
+  const [batchLogs, setBatchLogs] = useState<Record<string, Partial<Record<EngineId, LogSample[]>>>>({});
   const [ranAs, setRanAs] = useState<Partial<Record<EngineId, string>>>({});
+  const [expandedTask, setExpandedTask] = useState<string | null>(null);
   const [runError, setRunError] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
+
   const [history, setHistory] = useState<HistoryEntry[] | null>(null);
   const [historyError, setHistoryError] = useState<string | null>(null);
+
+  const schedSnap = useSyncExternalStore(attributionScheduler.subscribe, attributionScheduler.getSnapshot);
+
   /** The current run; anything from another (older) run is dropped. */
   const run = useRef<CancelToken | null>(null);
   /** A run is on its way (set at once, so a double click can't start two). */
   const active = useRef(false);
 
+  // Resolve target endpoints for every selected provider + current model.
   useEffect(() => {
+    const trimmed = model.trim();
+    if (!trimmed || !selectedOptions.length) return;
     let alive = true;
-    setTarget(null);
-    setTargetError(null);
-    api.attributionTarget(agent, provider, model)
-      .then((x) => { if (alive) setTarget(x); })
-      .catch((e) => { if (alive) setTargetError(errText(e)); });
+    for (const opt of selectedOptions) {
+      const ck = `${opt.key}|${trimmed}|${lang}`;
+      if (targets[ck]) continue;
+      setTargets((prev) => (prev[ck] ? prev : { ...prev, [ck]: "loading" }));
+      api.attributionTarget(opt.agent, opt.provider, trimmed)
+        .then((x) => { if (alive) setTargets((prev) => ({ ...prev, [ck]: { target: x } })); })
+        .catch((e) => { if (alive) setTargets((prev) => ({ ...prev, [ck]: { error: errText(e) } })); });
+    }
     return () => { alive = false; };
-  }, [agent, provider, model, lang]);
+  }, [selectedOptions, model, lang]);
 
   useEffect(() => {
     let alive = true;
-    loadBank().then((b) => { if (alive) setMt(b); }).catch((e) => { if (alive) setMt({ error: errorOf(e) }); });
+    loadModelTrace().then((b) => { if (alive) setMt(b); }).catch((e) => { if (alive) setMt({ error: errorOf(e) }); });
     loadDubias().then((d) => { if (alive) setDubias(d); }).catch((e) => { if (alive) setDubias({ error: errorOf(e) }); });
     api.attributionHistory()
       .then((l) => { if (alive) setHistory(parseHistory(l)); })
@@ -145,140 +233,292 @@ export function AttributionDialog({ agent, provider, model, names, pending, onCl
     return () => { alive = false; };
   }, []);
 
-  // Closing (or a new target, which mounts a new dialog) stops the run.
+  // Refresh history whenever a background scheduled run records a new result.
+  useEffect(() => {
+    if (schedSnap.historyVersion === 0) return;
+    api.attributionHistory()
+      .then((l) => { setHistory(parseHistory(l)); setHistoryError(null); })
+      .catch((e) => setHistoryError(errText(e)));
+  }, [schedSnap.historyVersion]);
+
+  // Closing stops an interactive run (scheduled tests keep running in background).
   useEffect(() => () => { run.current?.cancel(); run.current = null; }, []);
 
-  const mtBank = mt && !("error" in mt) ? mt : null;
+  const mtLoaded = mtData(mt);
   const db = dubiasData(dubias);
+  const trimmedModel = model.trim();
   const matches: Record<EngineId, Match | null> = {
-    modeltrace: mtBank && matchCandidate(model, mtBank.models),
-    dubias: db && matchDubias(model, db.models),
+    modeltrace: mtLoaded && trimmedModel ? matchCandidate(trimmedModel, mtLoaded.bank.models) : null,
+    dubias: db && trimmedModel ? matchDubias(trimmedModel, db.models) : null,
   };
   const loaded = mt !== null && dubias !== undefined;
 
-  // Until the user picks one: the built-in bank when it covers the model, else Dubias's when it does.
+  const modelSuggestions = useMemo(
+    () => collectModelSuggestions(
+      model,
+      selectedOptions,
+      catalogModels,
+      [...(mtLoaded?.bank.models.map((m) => m.id) ?? []), ...(db?.models.map((m) => m.id) ?? [])],
+    ),
+    [model, selectedOptions, catalogModels, mtLoaded, db],
+  );
+
+  // Until the user picks one: ModelTrace when it covers the model, else Dubias when it does.
   useEffect(() => {
     if (!loaded || picked.current) return;
     setMode(matches.modeltrace ? "modeltrace" : matches.dubias ? "dubias" : "modeltrace");
   }, [loaded, matches.modeltrace?.candidate, matches.dubias?.candidate]);
 
-  const used = enginesOf(mode);
-  const unapplied = !!target && pending(target.provider);
-  const blocked = target?.blocked?.message ?? (unapplied ? t("attributionDialog.pendingChanges") : null);
-  const bankBlock = bankProblem(used, mt, dubias, matches, model);
-  const canStart = !!target && !blocked && !bankBlock && loaded && !running && !download;
+  // Analyze selected providers' resolved status.
+  const resolvedList = selectedOptions.map((opt) => {
+    const entry = trimmedModel ? targets[targetCacheKey(opt)] : undefined;
+    const target = entry && entry !== "loading" && "target" in entry ? entry.target : null;
+    const error = entry && entry !== "loading" && "error" in entry ? entry.error : null;
+    const isResolving = !entry || entry === "loading";
+    const blockedMsg = error
+      ? t("attributionDialog.targetFailed", { err: error })
+      : target?.blocked?.message
+        ?? (opt.pending || (target && target.agent === agent && pending(target.provider)) ? t("attributionDialog.pendingChanges") : null);
+    return { opt, target, error, isResolving, blockedMsg };
+  });
 
-  /** Keeps a finished run in the history (one that sent nothing isn't a result). */
-  const keep = (id: EngineId, t0: AttributionTarget, candidate: string, bank: string, r: RunReport) => {
+  const runnable = resolvedList.filter((r): r is typeof r & { target: AttributionTarget } => !!r.target && !r.blockedMsg);
+  const blockedList = resolvedList.filter((r) => !!r.blockedMsg);
+  const anyResolving = resolvedList.some((r) => r.isResolving);
+
+  const used = enginesOf(mode);
+  const bankBlock = trimmedModel ? bankProblem(used, mt, dubias, matches, trimmedModel) : null;
+  const downloading = !!dlMt || !!dlDb;
+  const canStart = !!trimmedModel && runnable.length > 0 && !anyResolving && !bankBlock && loaded && !running && !downloading;
+
+  const keep = (id: EngineId, t0: AttributionTarget, providerName: string | null, candidate: string, bank: string, r: import("../attribution/run").RunReport) => {
     if (r.requests === 0) return;
-    api.attributionHistoryAdd(historyEntry(id, t0, names[t0.provider] ?? null, candidate, r, bank))
-      .then((l) => { setHistory(parseHistory(l)); setHistoryError(null); })
+    api.attributionHistoryAdd(historyEntry(id, t0, providerName, candidate, r, bank))
+      .then((l) => { const next = parseHistory(l); setHistory(next); onHistoryChange?.(next); setHistoryError(null); })
       .catch((e) => setHistoryError(errText(e)));
   };
 
   const start = async () => {
-    if (!target || !canStart || active.current) return;
-    const plan: { id: EngineId; engine: Engine; candidate: string; bank: string }[] = [];
+    if (!canStart || active.current) return;
+    const plan: BatchEnginePlan[] = [];
     for (const id of used) {
       const match = matches[id];
       if (!match) return;
-      if (id === "modeltrace" && mtBank) plan.push({ id, engine: modelTraceEngine(mtBank), candidate: match.candidate, bank: BANK_SOURCE.commit });
+      if (id === "modeltrace" && mtLoaded) plan.push({ id, engine: modelTraceEngine(mtLoaded.bank), candidate: match.candidate, bank: mtLoaded.commit });
       if (id === "dubias" && db) plan.push({ id, engine: db.engine, candidate: match.candidate, bank: db.info.commit });
     }
+    const tasks: BatchTask[] = runnable.map((r) => ({
+      key: r.opt.key,
+      agent: r.opt.agent,
+      provider: r.opt.provider,
+      providerName: r.opt.name,
+      model: trimmedModel,
+      target: r.target,
+    }));
+
     active.current = true;
     const token = new CancelToken();
     run.current = token;
     setView("test");
     setRunning(true);
-    setReports({});
-    setLogs({});
+    setBatchItems([]);
+    setBatchLogs({});
     setRunError(null);
+    setExpandedTask(tasks.length === 1 ? tasks[0].key : null);
     setRanAs(Object.fromEntries(plan.map((p) => [p.id, p.candidate])));
-    const t0 = target;
+
     try {
-      for (const p of plan) {
-        if (token.cancelled) break;
-        setRunningEngine(p.id);
-        const r = await runAttribution({
-          runs, engine: p.engine, token,
-          sample: (c, live) => api.attributionSample(agent, provider, model, c.prompt, t0.fp, live),
-          onUpdate: (u) => { if (run.current === token) setReports((x) => ({ ...x, [p.id]: u })); },
-          onLive: (i, e) => { if (run.current === token) setLogs((l) => ({ ...l, [p.id]: appendLog(l[p.id] ?? [], i, e) })); },
-          errorText: errText,
-        });
-        if (run.current !== token) return;
-        setReports((x) => ({ ...x, [p.id]: r }));
-        keep(p.id, t0, p.candidate, p.bank, r);
-      }
+      await runBatchAttribution({
+        tasks,
+        plan,
+        runs,
+        token,
+        sample: (task, c, live) => api.attributionSample(task.agent, task.provider, task.model, c.prompt, task.target.fp, live),
+        onUpdate: (items) => {
+          if (run.current === token) setBatchItems(items);
+        },
+        onLive: (taskKey, engineId, sampleIndex, e) => {
+          if (run.current !== token) return;
+          setBatchLogs((prev) => ({
+            ...prev,
+            [taskKey]: {
+              ...(prev[taskKey] ?? {}),
+              [engineId]: appendLog(prev[taskKey]?.[engineId] ?? [], sampleIndex, e),
+            },
+          }));
+        },
+        onFinishedEngine: (task, planItem, report) => {
+          keep(planItem.id, task.target, task.providerName, planItem.candidate, planItem.bank, report);
+        },
+        errorText: errText,
+      });
     } catch (e) {
       if (run.current === token) setRunError(errorOf(e));
     } finally {
       if (run.current === token) {
         active.current = false;
         setRunning(false);
-        setRunningEngine(null);
       }
     }
   };
   const cancel = () => run.current?.cancel();
 
-  const fetchDubias = () => {
-    if (download || running) return;
-    setDownload({ progress: null });
-    setDownloadNote(null);
-    api.attributionBankDownload((p) => setDownload({ progress: p }))
+  const fetchModelTrace = () => {
+    if (downloading || running) return;
+    setDlMt({ progress: null });
+    setDlMtNote(null);
+    api.attributionMtBankDownload((p) => setDlMt({ progress: p }))
       .then(async (o) => {
-        setDubias(await loadDubias(true));
-        setDownloadNote({
+        setMt(await loadModelTrace(true));
+        setDlMtNote({
           ok: true,
           text: o.updated
             ? t("attributionDialog.dlUpdated", { commit: o.info.commit.slice(0, 7), date: day(o.info.committedAt) })
             : t("attributionDialog.dlUpToDate", { commit: o.info.commit.slice(0, 7) }),
         });
       })
-      .catch((e) => setDownloadNote({ ok: false, text: t("attributionDialog.dlFailed", { err: errorOf(e) }) }))
-      .finally(() => setDownload(null));
+      .catch((e) => setDlMtNote({ ok: false, text: t("attributionDialog.dlFailed", { err: errorOf(e) }) }))
+      .finally(() => setDlMt(null));
   };
 
-  const shownReports = used.filter((id) => reports[id]);
-  const current = runningEngine ? reports[runningEngine]?.rows.find((r) => r.status === "running") : undefined;
+  const fetchDubias = () => {
+    if (downloading || running) return;
+    setDlDb({ progress: null });
+    setDlDbNote(null);
+    api.attributionBankDownload((p) => setDlDb({ progress: p }))
+      .then(async (o) => {
+        setDubias(await loadDubias(true));
+        setDlDbNote({
+          ok: true,
+          text: o.updated
+            ? t("attributionDialog.dlUpdated", { commit: o.info.commit.slice(0, 7), date: day(o.info.committedAt) })
+            : t("attributionDialog.dlUpToDate", { commit: o.info.commit.slice(0, 7) }),
+        });
+      })
+      .catch((e) => setDlDbNote({ ok: false, text: t("attributionDialog.dlFailed", { err: errorOf(e) }) }))
+      .finally(() => setDlDb(null));
+  };
+
+  const singleItem = batchItems.length === 1 ? batchItems[0] : null;
+  const doneBatchCount = batchItems.filter((x) => x.status === "done" || x.status === "error" || x.status === "cancelled").length;
+  const singleRunningEngine = singleItem?.runningEngine ?? null;
+  const singleCurrentRow = singleRunningEngine ? singleItem?.reports[singleRunningEngine]?.rows.find((r) => r.status === "running") : undefined;
+
   const foot = (
     <>
       <span className="grow tiny muted">
-        {running && current && runningEngine && (
+        {running && batchItems.length > 1 && (
+          <><span className="spin" aria-hidden="true">↻</span>{" "}{t("attributionDialog.batchRunning", { done: doneBatchCount, total: batchItems.length })}</>
+        )}
+        {running && singleItem && singleCurrentRow && singleRunningEngine && (
           <><span className="spin" aria-hidden="true">↻</span>{" "}
             {used.length > 1
-              ? t("attributionDialog.runningEngine", { engine: ENGINE_NAMES[runningEngine], i: current.index, n: reports[runningEngine]!.requested })
-              : t("attributionDialog.running", { i: current.index, n: reports[runningEngine]!.requested })}
+              ? t("attributionDialog.runningEngine", { engine: ENGINE_NAMES[singleRunningEngine], i: singleCurrentRow.index, n: singleItem.reports[singleRunningEngine]!.requested })
+              : t("attributionDialog.running", { i: singleCurrentRow.index, n: singleItem.reports[singleRunningEngine]!.requested })}
           </>
         )}
       </span>
       {running && <button className="btn" onClick={cancel}>{t("common.cancel")}</button>}
       <button className="btn" onClick={onClose}>{t("common.close")}</button>
-      <button className="btn primary" disabled={!canStart} onClick={() => { start(); }}>{shownReports.length ? t("attributionDialog.again") : t("attributionDialog.start")}</button>
+      {view === "test" && (
+        <button className="btn primary" disabled={!canStart} onClick={() => { start(); }}>
+          {batchItems.length > 0
+            ? t("attributionDialog.again")
+            : runnable.length > 1
+              ? t("attributionDialog.startBatch", { n: runnable.length })
+              : t("attributionDialog.start")}
+        </button>
+      )}
     </>
   );
 
+  const singleSelected = resolvedList.length === 1 ? resolvedList[0] : null;
+  const totalRequests = runs * used.length * Math.max(1, runnable.length);
+  const activeSchedules = schedSnap.schedules.length;
+
   return (
-    // Once a run has started, a stray click on the backdrop must not cancel it or drop its result.
     <Modal label={t("attributionDialog.title")} title={t("attributionDialog.title")} onClose={onClose} wide foot={foot} className="attr-modal"
-      dirty={running || !!download || shownReports.length > 0 || !!runError}>
+      dirty={running || downloading || batchItems.length > 0 || !!runError}>
       <Seg value={view} label={t("attributionDialog.title")} onChange={setView} options={[
         { value: "test", label: t("attributionDialog.viewTest") },
+        { value: "schedule", label: activeSchedules ? t("attributionDialog.viewScheduleCount", { n: activeSchedules }) : t("attributionDialog.viewSchedule") },
         { value: "history", label: history?.length ? t("attributionDialog.viewHistoryCount", { n: history.length }) : t("attributionDialog.viewHistory") },
       ]} />
+
       {view === "test" ? (
         <>
-          <TargetView target={target} error={targetError} provider={provider} model={model} names={names} />
-          {blocked && <div className="ptest-res bad"><span>{scrub(blocked)}</span></div>}
+          <div className="attr-model-row">
+            <span className="small">{t("attributionDialog.requestModel")}</span>
+            <ComboBox
+              value={model}
+              options={modelSuggestions}
+              onChange={setModel}
+              placeholder={t("attributionDialog.modelPlaceholder")}
+              label={t("attributionDialog.requestModel")}
+              disabled={running}
+            />
+          </div>
+
+          <ProviderPicker
+            options={options}
+            selectedKeys={selectedKeys}
+            onChange={setSelectedKeys}
+            disabled={running}
+          />
+
+          {selectedOptions.length === 0 ? (
+            <div className="ptest-res attr-warn"><strong>{t("attributionDialog.providersNone")}</strong></div>
+          ) : singleSelected ? (
+            <>
+              <TargetView
+                target={singleSelected.target}
+                error={singleSelected.error}
+                provider={singleSelected.opt.provider}
+                model={trimmedModel}
+                names={{ ...names, [singleSelected.opt.provider]: singleSelected.opt.name }}
+              />
+              {singleSelected.blockedMsg && <div className="ptest-res bad"><span>{scrub(singleSelected.blockedMsg)}</span></div>}
+            </>
+          ) : (
+            <div className="attr-batch-preview">
+              <div className="tiny muted">
+                {blockedList.length > 0
+                  ? tn("attributionDialog.batchSummaryBlocked", selectedOptions.length, { total: selectedOptions.length, ready: runnable.length, blocked: blockedList.length })
+                  : tn("attributionDialog.batchSummary", selectedOptions.length, { total: selectedOptions.length, ready: runnable.length })}
+              </div>
+              {!anyResolving && runnable.length === 0 && (
+                <div className="ptest-res bad"><span>{t("attributionDialog.batchNoneReady")}</span></div>
+              )}
+              {blockedList.length > 0 && (
+                <div className="attr-blocked-list">
+                  {blockedList.map((b) => (
+                    <div key={b.opt.key} className="tiny warn-text">
+                      <strong>{b.opt.name}</strong>: {scrub(b.blockedMsg)}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
 
           <div className="attr-runs">
             <span className="small">{t("attributionDialog.bank")}</span>
             <Seg className="sm" value={mode} label={t("attributionDialog.bank")} onChange={(v) => { if (!running) { picked.current = true; setMode(v); } }}
               options={MODES.map((m) => ({ value: m, label: m === "both" ? t("attributionDialog.modeBoth") : ENGINE_NAMES[m], disabled: running }))} />
           </div>
-          <BanksView mt={mt} dubias={dubias} matches={matches} used={used} download={download} note={downloadNote}
-            busy={running} onDownload={fetchDubias} />
+          <BanksView
+            mt={mt}
+            dubias={dubias}
+            matches={matches}
+            used={used}
+            dlMt={dlMt}
+            dlMtNote={dlMtNote}
+            dlDb={dlDb}
+            dlDbNote={dlDbNote}
+            busy={running || downloading}
+            onDownloadMt={fetchModelTrace}
+            onDownloadDb={fetchDubias}
+          />
           {bankBlock && loaded && (
             <div className="ptest-res attr-warn">{bankBlock.map((line, i) => (i ? <span key={i} className="tiny">{line}</span> : <strong key={i}>{line}</strong>))}</div>
           )}
@@ -290,36 +530,63 @@ export function AttributionDialog({ agent, provider, model, names, pending, onCl
             <span className="tiny muted hint grow">{t("attributionDialog.samplesHint")}</span>
           </div>
           {used.includes("dubias") && runs < 3 && <div className="tiny muted">{t("attributionDialog.partialHint")}</div>}
-          <div className="attr-cost tiny">{tn("attributionDialog.cost", runs * used.length)}</div>
+          <div className="attr-cost tiny">
+            {runnable.length > 1
+              ? t("attributionDialog.costBatch", { n: totalRequests, providers: runnable.length })
+              : tn("attributionDialog.cost", runs * used.length)}
+          </div>
 
-          {shownReports.map((id) => {
-            const r = reports[id]!;
-            const candidate = ranAs[id] ?? "";
-            const done = !r.rows.some((x) => x.status === "running" || x.status === "pending");
-            return (
-              <div key={id} className="stack8">
-                {used.length > 1 && <div className="attr-engine">{ENGINE_NAMES[id]}</div>}
-                <LiveLog logs={logs[id] ?? []} rows={r.rows} />
-                <SummaryView s={summarize(r, candidate)} engine={id} candidate={candidate} done={done} />
-              </div>
-            );
-          })}
+          {singleItem && (
+            used.filter((id) => singleItem.reports[id]).map((id) => {
+              const r = singleItem.reports[id]!;
+              const candidate = ranAs[id] ?? "";
+              const done = !r.rows.some((x) => x.status === "running" || x.status === "pending");
+              return (
+                <div key={id} className="stack8">
+                  {used.length > 1 && <div className="attr-engine">{ENGINE_NAMES[id]}</div>}
+                  <LiveLog logs={batchLogs[singleItem.task.key]?.[id] ?? []} rows={r.rows} />
+                  <SummaryView s={summarize(r, candidate)} engine={id} candidate={candidate} done={done} />
+                </div>
+              );
+            })
+          )}
+
+          {batchItems.length > 1 && (
+            <BatchResultsView
+              items={batchItems}
+              used={used}
+              ranAs={ranAs}
+              logs={batchLogs}
+              expanded={expandedTask}
+              onToggleExpand={(k) => setExpandedTask((cur) => (cur === k ? null : k))}
+            />
+          )}
+
           {runError && <div className="ptest-res bad"><strong>{t("attributionDialog.statusFailed")}</strong><span>{scrub(runError)}</span></div>}
-          {historyError && !running && shownReports.length > 0 && <div className="tiny warn-text">{t("attributionDialog.historySaveFailed", { err: scrub(historyError) })}</div>}
+          {historyError && !running && batchItems.length > 0 && <div className="tiny warn-text">{t("attributionDialog.historySaveFailed", { err: scrub(historyError) })}</div>}
 
           <details className="attr-source tiny muted">
             <summary>{t("attributionDialog.sourceLicense")}</summary>
-            <p>{t("attributionDialog.source", { commit: BANK_SOURCE.commit.slice(0, 7), n: mtBank?.models.length ?? 0 })}</p>
-            <p className="mono">{BANK_SOURCE.repository} @ {BANK_SOURCE.commit}</p>
+            <p>{t("attributionDialog.source", { commit: (mtLoaded?.commit ?? BANK_SOURCE.commit).slice(0, 7), n: mtLoaded?.bank.models.length ?? 0 })}</p>
+            <p className="mono">{BANK_SOURCE.repository} @ {mtLoaded?.commit ?? BANK_SOURCE.commit}</p>
             <pre className="attr-license">{license}</pre>
             <p>{t("attributionDialog.sourceDubias", { commit: DUBIAS_SOURCE.commit.slice(0, 7) })}</p>
             <p className="mono">{DUBIAS_SOURCE.repository} @ {DUBIAS_SOURCE.commit}</p>
             <pre className="attr-license">{dubiasLicense}</pre>
           </details>
         </>
+      ) : view === "schedule" ? (
+        <ScheduleView
+          options={options}
+          modelSuggestions={modelSuggestions}
+          initialModel={trimmedModel}
+          initialSelectedKeys={selectedKeys}
+          initialMode={mode}
+          initialRuns={runs}
+        />
       ) : (
-        <HistoryView entries={history} error={historyError} agent={agent} model={model} names={names}
-          onChange={(l) => { setHistory(parseHistory(l)); setHistoryError(null); }} onError={setHistoryError} />
+        <HistoryView entries={history} error={historyError} model={trimmedModel} names={names}
+          onChange={(l) => { const next = parseHistory(l); setHistory(next); onHistoryChange?.(next); setHistoryError(null); }} onError={setHistoryError} />
       )}
     </Modal>
   );
@@ -329,12 +596,12 @@ export function AttributionDialog({ agent, provider, model, names, pending, onCl
  * Why the chosen banks can't test this model (first line the problem, then what to do), or
  * null when they can. Null too while a bank is still loading.
  */
-export function bankProblem(used: EngineId[], mt: Bank | { error: string } | null, dubias: DubiasState, matches: Record<EngineId, Match | null>, model: string): string[] | null {
+export function bankProblem(used: EngineId[], mt: ModelTraceState, dubias: DubiasState, matches: Record<EngineId, Match | null>, model: string): string[] | null {
   const db = dubiasData(dubias);
   for (const id of used) {
     if (id === "modeltrace") {
       if (!mt) return null;
-      if ("error" in mt) return [mt.error];
+      if ("error" in mt) return [mt.error, t("attributionDialog.hintRedownload")];
       if (matches.modeltrace) continue;
       const hint = dubias === null ? t("attributionDialog.hintDownload")
         : matches.dubias ? t("attributionDialog.hintUseDubias")
@@ -349,6 +616,436 @@ export function bankProblem(used: EngineId[], mt: Bank | { error: string } | nul
     return [t("attributionDialog.unsupportedDubias", { model }), hint];
   }
   return null;
+}
+
+// ---------------------------------------------------------------- provider multi-select
+
+type PickerFilter = "current" | "library" | "all";
+
+function ProviderPicker({ options, selectedKeys, onChange, disabled }: {
+  options: AttributionProviderOption[];
+  selectedKeys: string[];
+  onChange: (keys: string[]) => void;
+  disabled?: boolean;
+}) {
+  const hasCurrent = options.some((o) => o.group === "current");
+  const hasLibrary = options.some((o) => o.group === "library");
+  const hasOther = options.some((o) => o.group === "other");
+  const [filter, setFilter] = useState<PickerFilter>(() => {
+    const selGroups = new Set(
+      selectedKeys.map((k) => options.find((o) => o.key === k)?.group).filter((g): g is NonNullable<typeof g> => !!g),
+    );
+    if (selGroups.size > 1) return "all";
+    if (selGroups.has("other")) return "all";
+    if (selGroups.has("library")) return "library";
+    return hasCurrent ? "current" : hasLibrary ? "library" : "all";
+  });
+  const [q, setQ] = useState("");
+
+  const visible = useMemo(() => {
+    const term = q.trim().toLowerCase();
+    return options.filter((o) => {
+      if (filter === "current" && o.group !== "current") return false;
+      if (filter === "library" && o.group !== "library") return false;
+      if (!term) return true;
+      return o.name.toLowerCase().includes(term)
+        || o.provider.toLowerCase().includes(term)
+        || o.agentName.toLowerCase().includes(term)
+        || (o.baseUrl?.toLowerCase().includes(term) ?? false);
+    });
+  }, [options, filter, q]);
+
+  const selectedSet = useMemo(() => new Set(selectedKeys), [selectedKeys]);
+  const toggle = (key: string) => {
+    if (disabled) return;
+    if (selectedSet.has(key)) onChange(selectedKeys.filter((k) => k !== key));
+    else onChange([...selectedKeys, key]);
+  };
+  const selectVisible = () => {
+    if (disabled) return;
+    const next = new Set(selectedKeys);
+    for (const o of visible) next.add(o.key);
+    onChange([...next]);
+  };
+  const clearAll = () => {
+    if (disabled) return;
+    onChange([]);
+  };
+
+  const filterOptions: { value: PickerFilter; label: string }[] = [];
+  if (hasCurrent) filterOptions.push({ value: "current", label: t("attributionDialog.filterCurrent") });
+  if (hasLibrary) filterOptions.push({ value: "library", label: t("attributionDialog.filterLibrary") });
+  if (hasOther || (hasCurrent && hasLibrary)) filterOptions.push({ value: "all", label: t("attributionDialog.filterAll") });
+
+  return (
+    <div className="attr-prov-box">
+      <div className="attr-prov-head">
+        <span className="small">{t("attributionDialog.providersLabel")}</span>
+        <span className="tiny muted">{t("attributionDialog.providersSelected", { n: selectedKeys.length })}</span>
+        <span className="grow" />
+        {filterOptions.length > 1 && (
+          <Seg className="sm" value={filter} label={t("attributionDialog.providersLabel")} onChange={setFilter} options={filterOptions} />
+        )}
+        <button type="button" className="link tiny" disabled={disabled || visible.length === 0} onClick={selectVisible}>{t("attributionDialog.selectAll")}</button>
+        <button type="button" className="link tiny" disabled={disabled || selectedKeys.length === 0} onClick={clearAll}>{t("attributionDialog.clearSelection")}</button>
+      </div>
+      {options.length > 6 && (
+        <label className="search-box attr-prov-search">
+          <Icon.search size={12} />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("attributionDialog.providerSearch")} disabled={disabled} />
+        </label>
+      )}
+      <div className="attr-prov-list">
+        {visible.map((o) => {
+          const checked = selectedSet.has(o.key);
+          return (
+            <label key={o.key} className={`attr-prov-item${checked ? " on" : ""}${disabled ? " off" : ""}`}>
+              <input type="checkbox" checked={checked} disabled={disabled} onChange={() => toggle(o.key)} />
+              <span className="small ellipsis">{o.name}</span>
+              {o.provider !== o.name && <span className="mono tiny muted ellipsis">{o.provider}</span>}
+              {filter === "all" && <span className="attr-badge engine">{o.agentName}</span>}
+              {o.api && <span className={`api-chip api-${o.api}`}>{apiLabel(o.api)}</span>}
+              {o.pending && <span className="attr-badge incomplete">{t("attributionDialog.providerPendingTag")}</span>}
+              <span className="grow" />
+              {o.baseUrl && <span className="mono tiny muted ellipsis attr-prov-url" title={scrub(o.baseUrl)}>{scrub(o.baseUrl)}</span>}
+            </label>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- batch results
+
+function BatchResultsView({ items, used, ranAs, logs, expanded, onToggleExpand }: {
+  items: BatchItemState[];
+  used: EngineId[];
+  ranAs: Partial<Record<EngineId, string>>;
+  logs: Record<string, Partial<Record<EngineId, LogSample[]>>>;
+  expanded: string | null;
+  onToggleExpand: (key: string) => void;
+}) {
+  const doneCount = items.filter((x) => x.status === "done" || x.status === "error" || x.status === "cancelled").length;
+  return (
+    <div className="stack6">
+      <div className="row gap6">
+        <span className="small strong">{t("attributionDialog.batchResultsTitle")}</span>
+        <span className="tiny muted">{t("attributionDialog.batchProgress", { done: doneCount, total: items.length })}</span>
+      </div>
+      <div className="attr-batch">
+        {items.map((item) => {
+          const isOpen = expanded === item.task.key;
+          const activeRow = item.runningEngine ? item.reports[item.runningEngine]?.rows.find((r) => r.status === "running") : undefined;
+          const badge = (() => {
+            if (item.status === "pending") return { cls: "engine", text: t("attributionDialog.batchQueued") };
+            if (item.status === "running") {
+              const txt = activeRow && item.runningEngine
+                ? t("attributionDialog.runningEngine", { engine: ENGINE_NAMES[item.runningEngine], i: activeRow.index, n: item.reports[item.runningEngine]!.requested })
+                : t("attributionDialog.rowRunning");
+              return { cls: "incomplete", text: txt };
+            }
+            if (item.status === "error") return { cls: "failed", text: t("attributionDialog.statusFailed") };
+            if (item.status === "cancelled") return { cls: "cancelled", text: t("attributionDialog.outcomeCancelled") };
+            const outs = used.map((id) => item.reports[id] && ranAs[id] ? outcome(summarize(item.reports[id]!, ranAs[id]!)) : null).filter(Boolean);
+            const allOk = outs.length > 0 && outs.every((o) => o === "complete");
+            const anyFail = outs.every((o) => o === "failed");
+            return allOk
+              ? { cls: "complete", text: t("attributionDialog.statusComplete") }
+              : anyFail
+                ? { cls: "failed", text: t("attributionDialog.statusFailed") }
+                : { cls: "incomplete", text: t("attributionDialog.outcomeIncomplete") };
+          })();
+
+          return (
+            <div key={item.task.key} className={`attr-batch-item${isOpen ? " open" : ""}`}>
+              <div className="attr-batch-row" role="button" tabIndex={0} aria-expanded={isOpen}
+                onClick={() => onToggleExpand(item.task.key)}
+                onKeyDown={(k) => { if (k.key === "Enter" || k.key === " ") { k.preventDefault(); onToggleExpand(item.task.key); } }}>
+                <span className="small strong ellipsis">{item.task.providerName}</span>
+                <span className={`attr-badge ${badge.cls}`}>{badge.text}</span>
+                <div className="attr-batch-scores grow minw0">
+                  {used.map((id) => {
+                    const r = item.reports[id];
+                    const cand = ranAs[id];
+                    if (!r || !cand) return null;
+                    const sum = summarize(r, cand);
+                    const best = sum.scores?.top[0];
+                    return (
+                      <span key={id} className="tiny attr-batch-chip">
+                        {used.length > 1 && <span className="muted">{ENGINE_NAMES[id]}: </span>}
+                        <strong>{sum.scores?.own ? pct(sum.scores.own.probability) : "—"}</strong>
+                        {best && <span className="muted"> · {best.displayName} {pct(best.probability)}</span>}
+                      </span>
+                    );
+                  })}
+                  {item.error && <span className="tiny warn-text ellipsis">{scrub(item.error)}</span>}
+                </div>
+                <span className="tiny link">{t(isOpen ? "attributionDialog.batchCollapse" : "attributionDialog.batchExpand")}</span>
+              </div>
+              {isOpen && (
+                <div className="attr-batch-detail">
+                  <TargetView target={item.task.target} error={null} provider={item.task.provider} model={item.task.model} names={{ [item.task.provider]: item.task.providerName }} />
+                  {used.filter((id) => item.reports[id]).map((id) => {
+                    const r = item.reports[id]!;
+                    const cand = ranAs[id] ?? "";
+                    const done = !r.rows.some((x) => x.status === "running" || x.status === "pending");
+                    return (
+                      <div key={id} className="stack8">
+                        {used.length > 1 && <div className="attr-engine">{ENGINE_NAMES[id]}</div>}
+                        <LiveLog logs={logs[item.task.key]?.[id] ?? []} rows={r.rows} />
+                        <SummaryView s={summarize(r, cand)} engine={id} candidate={cand} done={done} />
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- scheduled tests tab
+
+function ScheduleView({ options, modelSuggestions, initialModel, initialSelectedKeys, initialMode, initialRuns }: {
+  options: AttributionProviderOption[];
+  modelSuggestions: string[];
+  initialModel: string;
+  initialSelectedKeys: string[];
+  initialMode: Mode;
+  initialRuns: Runs;
+}) {
+  const snap = useSyncExternalStore(attributionScheduler.subscribe, attributionScheduler.getSnapshot);
+  const [editing, setEditing] = useState<string | "new" | null>(null);
+  const [name, setName] = useState("");
+  const [model, setModel] = useState(initialModel);
+  const [selectedKeys, setSelectedKeys] = useState<string[]>(initialSelectedKeys);
+  const [mode, setMode] = useState<Mode>(initialMode);
+  const [runs, setRuns] = useState<Runs>(initialRuns);
+  const [intervalMin, setIntervalMin] = useState(60);
+  const [enabled, setEnabled] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  const startNew = () => {
+    setEditing("new");
+    setName("");
+    setModel(initialModel);
+    setSelectedKeys(initialSelectedKeys);
+    setMode(initialMode);
+    setRuns(initialRuns);
+    setIntervalMin(60);
+    setEnabled(true);
+    setErr(null);
+  };
+
+  const startEdit = (s: AttributionSchedule) => {
+    setEditing(s.id);
+    setName(s.name);
+    setModel(s.model);
+    setSelectedKeys(s.targets.map((x) => providerKey(x.agent, x.provider)));
+    setMode(s.mode);
+    setRuns(s.runs);
+    setIntervalMin(s.intervalMinutes);
+    setEnabled(s.enabled);
+    setErr(null);
+  };
+
+  const save = async () => {
+    const trimmedModel = model.trim();
+    const targets = selectedKeys
+      .map((k) => {
+        const opt = options.find((o) => o.key === k);
+        if (opt) return { agent: opt.agent, provider: opt.provider, providerName: opt.name };
+        const [a, ...rest] = k.split(":");
+        const p = rest.join(":");
+        return a && p ? { agent: a, provider: p, providerName: p } : null;
+      })
+      .filter((x): x is { agent: string; provider: string; providerName: string } => !!x);
+    if (!trimmedModel || !targets.length) return;
+    setSaving(true);
+    setErr(null);
+    try {
+      const autoName = name.trim() || `${trimmedModel} · ${tn("attributionDialog.scheduleProvidersCount", targets.length)}`;
+      await attributionScheduler.save({
+        id: editing && editing !== "new" ? editing : undefined,
+        name: autoName,
+        enabled,
+        model: trimmedModel,
+        targets,
+        mode,
+        runs,
+        intervalMinutes: clampInterval(intervalMin),
+      });
+      setEditing(null);
+    } catch (e) {
+      setErr(errText(e));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const remove = async (s: AttributionSchedule) => {
+    if (await ask({
+      title: t("attributionDialog.scheduleDeleteTitle", { name: s.name || s.model }),
+      message: t("attributionDialog.scheduleDeleteMsg"),
+      danger: true,
+      confirmText: t("common.delete"),
+    })) {
+      attributionScheduler.remove(s.id).catch((e) => setErr(errText(e)));
+    }
+  };
+
+  const canSave = !!model.trim() && selectedKeys.length > 0 && !saving;
+
+  return (
+    <div className="stack8">
+      <div className="row gap10">
+        <span className="tiny muted grow">{t("attributionDialog.scheduleHint")}</span>
+        {!editing && (
+          <button type="button" className="btn primary" onClick={startNew}>
+            <Icon.plus size={13} />{t("attributionDialog.scheduleNew")}
+          </button>
+        )}
+      </div>
+
+      {(err || snap.error) && <div className="ptest-res bad"><span>{scrub(err ?? snap.error)}</span></div>}
+
+      {editing && (
+        <div key={editing} className="attr-sched-form">
+          <div className="row gap6">
+            <strong className="small">{t(editing === "new" ? "attributionDialog.scheduleNew" : "attributionDialog.scheduleEdit")}</strong>
+            <span className="grow" />
+            <Switch on={enabled} onChange={setEnabled} label={t("attributionDialog.scheduleEnabled")} />
+          </div>
+
+          <div className="attr-model-row">
+            <span className="small">{t("attributionDialog.scheduleName")}</span>
+            <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder={t("attributionDialog.scheduleNamePlaceholder")} />
+          </div>
+
+          <div className="attr-model-row">
+            <span className="small">{t("attributionDialog.requestModel")}</span>
+            <ComboBox value={model} options={modelSuggestions} onChange={setModel} placeholder={t("attributionDialog.modelPlaceholder")} label={t("attributionDialog.requestModel")} />
+          </div>
+
+          <ProviderPicker options={options} selectedKeys={selectedKeys} onChange={setSelectedKeys} />
+
+          <div className="attr-runs">
+            <span className="small">{t("attributionDialog.bank")}</span>
+            <Seg className="sm" value={mode} label={t("attributionDialog.bank")} onChange={setMode}
+              options={MODES.map((m) => ({ value: m, label: m === "both" ? t("attributionDialog.modeBoth") : ENGINE_NAMES[m] }))} />
+            <span className="small">{t("attributionDialog.samples")}</span>
+            <Seg className="sm" value={runs} label={t("attributionDialog.samples")} onChange={setRuns}
+              options={RUN_CHOICES.map((n) => ({ value: n, label: String(n) }))} />
+          </div>
+
+          <div className="attr-runs">
+            <span className="small">{t("attributionDialog.scheduleInterval")}</span>
+            <div className="attr-presets">
+              {INTERVAL_PRESETS.map((m) => (
+                <button key={m} type="button" className={`btn xs${intervalMin === m ? " primary" : ""}`} onClick={() => setIntervalMin(m)}>
+                  {formatInterval(m)}
+                </button>
+              ))}
+            </div>
+            <label className="attr-custom-min tiny muted">
+              <span>{t("attributionDialog.scheduleCustomMinutes")}</span>
+              <input
+                type="number"
+                className="input sm mono"
+                min={MIN_INTERVAL_MIN}
+                max={MAX_INTERVAL_MIN}
+                value={intervalMin}
+                onChange={(e) => setIntervalMin(Number(e.target.value) || MIN_INTERVAL_MIN)}
+              />
+            </label>
+          </div>
+
+          <div className="row gap6">
+            <span className="grow" />
+            <button type="button" className="btn" onClick={() => setEditing(null)}>{t("common.cancel")}</button>
+            <button type="button" className="btn primary" disabled={!canSave} onClick={() => { save(); }}>{t("attributionDialog.scheduleSave")}</button>
+          </div>
+        </div>
+      )}
+
+      {!snap.loaded ? (
+        <div className="tiny muted">{t("common.reading")}</div>
+      ) : snap.schedules.length === 0 && !editing ? (
+        <div className="empty tiny">{t("attributionDialog.scheduleEmpty")}</div>
+      ) : (
+        <div className="attr-sched-list">
+          {snap.schedules.map((s) => {
+            const runState = snap.running[s.id];
+            return (
+              <div key={s.id} className={`attr-sched-card${s.enabled ? "" : " off"}`}>
+                <div className="row gap6">
+                  <strong className="small ellipsis">{s.name || s.model}</strong>
+                  <span className="mono tiny muted ellipsis">{s.model}</span>
+                  <span className="attr-badge engine">{s.mode === "both" ? t("attributionDialog.modeBoth") : ENGINE_NAMES[s.mode]}</span>
+                  <span className="grow" />
+                  {runState ? (
+                    <button type="button" className="btn xs" onClick={() => attributionScheduler.cancel(s.id)}>
+                      {t("attributionDialog.scheduleStop")}
+                    </button>
+                  ) : (
+                    <button type="button" className="btn xs" onClick={() => { attributionScheduler.runNow(s.id); }}>
+                      <Icon.play size={11} />{t("attributionDialog.scheduleRunNow")}
+                    </button>
+                  )}
+                  <button type="button" className="icon-btn" aria-label={t("common.edit")} onClick={() => startEdit(s)}><Icon.edit size={12} /></button>
+                  <button type="button" className="icon-btn" aria-label={t("common.delete")} onClick={() => { remove(s); }}><Icon.trash size={12} /></button>
+                  <Switch on={s.enabled} onChange={(on) => { attributionScheduler.toggle(s.id, on); }} label={s.name || s.model} />
+                </div>
+
+                <div className="tiny muted attr-sched-meta">
+                  <span>{tn("attributionDialog.scheduleProvidersCount", s.targets.length)} ({s.targets.map((x) => x.providerName).join(t("common.listSep"))})</span>
+                  <span>· {tn("attributionDialog.scheduleSamplesCount", s.runs)}</span>
+                  <span>· {formatInterval(s.intervalMinutes)}</span>
+                </div>
+
+                <div className="tiny muted attr-sched-meta">
+                  {runState ? (
+                    <span><span className="spin" aria-hidden="true">↻</span> {t("attributionDialog.scheduleRunning", { done: runState.completed, total: runState.total })}</span>
+                  ) : (
+                    <>
+                      <span>{s.lastRunAt ? t("attributionDialog.scheduleLastRun", { time: new Date(s.lastRunAt).toLocaleString(locale()) }) : t("attributionDialog.scheduleNeverRun")}</span>
+                      <span>· {s.enabled && s.nextRunAt ? t("attributionDialog.scheduleNextRun", { time: new Date(s.nextRunAt).toLocaleString(locale()) }) : t("attributionDialog.schedulePaused")}</span>
+                    </>
+                  )}
+                </div>
+
+                {s.lastRun && s.lastRun.targets.length > 0 && (
+                  <div className="attr-sched-results">
+                    {s.lastRun.targets.map((tr) => (
+                      <div key={`${tr.agent}:${tr.provider}`} className="attr-sched-res tiny">
+                        <span className="strong">{tr.providerName}</span>
+                        <span className={`attr-badge ${tr.outcome === "blocked" ? "failed" : tr.outcome}`}>
+                          {tr.outcome === "blocked" ? t("attributionDialog.scheduleBlocked") : t(OUTCOME_KEY[tr.outcome])}
+                        </span>
+                        {tr.results.map((r) => (
+                          <span key={r.engine} className="muted">
+                            {tr.results.length > 1 ? `${ENGINE_NAMES[r.engine]}: ` : ""}
+                            <strong>{pct(r.ownProbability)}</strong>
+                            {r.bestModel ? ` (${r.bestModel} ${pct(r.bestProbability)})` : ""}
+                          </span>
+                        ))}
+                        {tr.error && <span className="warn-text ellipsis">{scrub(tr.error)}</span>}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
 }
 
 /** What the model sends back, as it streams in; reasoning is shown dimmed and never scored. */
@@ -446,18 +1143,34 @@ function MatchLine({ match, displayName }: { match: Match | null; displayName?: 
   );
 }
 
-/** The two banks: where each comes from, how this model is compared in it; Dubias's download. */
-function BanksView({ mt, dubias, matches, used, download, note, busy, onDownload }: {
-  mt: Bank | { error: string } | null; dubias: DubiasState; matches: Record<EngineId, Match | null>; used: EngineId[];
-  download: { progress: AttributionBankProgress | null } | null; note: { ok: boolean; text: string } | null; busy: boolean; onDownload: () => void;
+function progressText(dl: { progress: AttributionBankProgress | null } | null): string | null {
+  if (!dl) return null;
+  const p = dl.progress;
+  if (!p || p.step === "check") return t("attributionDialog.dlChecking");
+  const file = p.step === "bank" ? "unified_bank.json" : "shared_detector.bin";
+  return p.total
+    ? t("attributionDialog.dlFile", { file, done: mb(p.received), total: mb(p.total) })
+    : t("attributionDialog.dlFileNoTotal", { file, done: mb(p.received) });
+}
+
+/** The two banks: where each comes from, how this model is compared in it, and GitHub update controls. */
+function BanksView({ mt, dubias, matches, used, dlMt, dlMtNote, dlDb, dlDbNote, busy, onDownloadMt, onDownloadDb }: {
+  mt: ModelTraceState;
+  dubias: DubiasState;
+  matches: Record<EngineId, Match | null>;
+  used: EngineId[];
+  dlMt: { progress: AttributionBankProgress | null } | null;
+  dlMtNote: { ok: boolean; text: string } | null;
+  dlDb: { progress: AttributionBankProgress | null } | null;
+  dlDbNote: { ok: boolean; text: string } | null;
+  busy: boolean;
+  onDownloadMt: () => void;
+  onDownloadDb: () => void;
 }) {
   const db = dubiasData(dubias);
-  const mtBank = mt && !("error" in mt) ? mt : null;
-  const p = download?.progress;
-  const progress = !download ? null
-    : !p || p.step === "check" ? t("attributionDialog.dlChecking")
-    : p.total ? t("attributionDialog.dlFile", { file: p.step === "bank" ? "unified_bank.json" : "shared_detector.bin", done: mb(p.received), total: mb(p.total) })
-    : t("attributionDialog.dlFileNoTotal", { file: p.step === "bank" ? "unified_bank.json" : "shared_detector.bin", done: mb(p.received) });
+  const mtInfo = mtData(mt);
+  const mtProgress = progressText(dlMt);
+  const dbProgress = progressText(dlDb);
   return (
     <div className="kv">
       <div className={`kv-row attr-bank${used.includes("modeltrace") ? "" : " attr-off"}`}>
@@ -467,12 +1180,20 @@ function BanksView({ mt, dubias, matches, used, download, note, busy, onDownload
             : "error" in mt ? <span className="tiny warn-text">{mt.error}</span>
             : (
               <>
-                <MatchLine match={matches.modeltrace} displayName={mtBank!.models.find((m) => m.id === matches.modeltrace?.candidate)?.display_name} />
-                <span className="tiny muted">{tn("attributionDialog.builtIn", mtBank!.models.length, { commit: BANK_SOURCE.commit.slice(0, 7) })}</span>
+                <MatchLine match={matches.modeltrace} displayName={mtInfo!.bank.models.find((m) => m.id === matches.modeltrace?.candidate)?.display_name} />
+                <span className="tiny muted">
+                  {mtInfo!.source === "github"
+                    ? tn("attributionDialog.downloaded", mtInfo!.bank.models.length, { commit: mtInfo!.commit.slice(0, 7), date: day(mtInfo!.committedAt) })
+                    : tn("attributionDialog.builtIn", mtInfo!.bank.models.length, { commit: mtInfo!.commit.slice(0, 7) })}
+                </span>
               </>
             )}
+          {mtProgress && <span className="tiny muted"><span className="spin" aria-hidden="true">↻</span> {mtProgress}</span>}
+          {dlMtNote && !mtProgress && <span className={`tiny${dlMtNote.ok ? " ok-text" : " warn-text"}`}>{scrub(dlMtNote.text)}</span>}
         </span>
-        <span />
+        <button className="btn xs" disabled={mt === null || busy} onClick={onDownloadMt}>
+          <Icon.download size={12} />{t("attributionDialog.checkUpdate")}
+        </button>
       </div>
       <div className={`kv-row attr-bank${used.includes("dubias") ? "" : " attr-off"}`}>
         <span className="small">Dubias</span>
@@ -485,12 +1206,12 @@ function BanksView({ mt, dubias, matches, used, download, note, busy, onDownload
                   : dubias && "error" in dubias ? <span className="warn-text">{dubias.error}</span>
                   : <>{t("attributionDialog.notDownloaded")} · {t("attributionDialog.downloadSize")}</>}
               </span>
-              {progress && <span className="tiny muted"><span className="spin" aria-hidden="true">↻</span> {progress}</span>}
-              {note && !progress && <span className={`tiny${note.ok ? " ok-text" : " warn-text"}`}>{scrub(note.text)}</span>}
+              {dbProgress && <span className="tiny muted"><span className="spin" aria-hidden="true">↻</span> {dbProgress}</span>}
+              {dlDbNote && !dbProgress && <span className={`tiny${dlDbNote.ok ? " ok-text" : " warn-text"}`}>{scrub(dlDbNote.text)}</span>}
             </>
           )}
         </span>
-        <button className="btn xs" disabled={dubias === undefined || !!download || busy} onClick={onDownload}>
+        <button className="btn xs" disabled={dubias === undefined || busy} onClick={onDownloadDb}>
           <Icon.download size={12} />{db ? t("attributionDialog.checkUpdate") : t("attributionDialog.download")}
         </button>
       </div>
@@ -638,14 +1359,14 @@ const OUTCOME_KEY = {
 } as const;
 
 /** Earlier results: this model's by default, or all. */
-function HistoryView({ entries, error, agent, model, names, onChange, onError }: {
-  entries: HistoryEntry[] | null; error: string | null; agent: string; model: string; names: Record<string, string>;
+function HistoryView({ entries, error, model, names, onChange, onError }: {
+  entries: HistoryEntry[] | null; error: string | null; model: string; names: Record<string, string>;
   onChange: (list: unknown[]) => void; onError: (e: string) => void;
 }) {
   const [scope, setScope] = useState<"model" | "all">("model");
   const [open, setOpen] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const list = (entries ?? []).filter((e) => scope === "all" || (e.agent === agent && e.model === model));
+  const list = (entries ?? []).filter((e) => scope === "all" || e.model === model);
   const remove = (ids: string[] | null) => {
     setBusy(true);
     api.attributionHistoryDelete(ids).then(onChange).catch((e) => onError(errText(e))).finally(() => setBusy(false));
@@ -680,6 +1401,7 @@ function HistoryView({ entries, error, agent, model, names, onChange, onError }:
                 <span className="tiny ellipsis minw0">
                   {scope === "all" && <span className="mono">{e.model} · </span>}
                   {e.providerName ?? names[e.provider] ?? e.provider}
+                  {e.scheduleId && <> <span className="attr-badge engine">{t("attributionDialog.historyScheduledBadge")}</span></>}
                 </span>
                 <span className="attr-badge engine">{ENGINE_NAMES[engine]}</span>
                 <span className={`attr-badge ${o}`}>{t(OUTCOME_KEY[o])}</span>

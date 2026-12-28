@@ -4,12 +4,13 @@
 import { describe, expect, it } from "vitest";
 import raw from "./unified_bank.json?raw";
 import coreSource from "./fingerprint-core.js?raw";
+import backend from "../../src-tauri/src/attribution_bank.rs?raw";
 import reference from "./fixtures/reference.json";
 import { BANK_SOURCE, parseBank } from "./bank";
 import { AttributionError, analyzeOutputs, candidateStanding, loadEngine, minimumNumbers, parseNumbers } from "./core";
 
 /** Upstream `static/fingerprint-core.js` at the pinned commit (LF line ends). */
-const CORE_SHA256 = "41d2db86d6a9cf6b1e8a4b6e57bf334279babcd2cecfd9c4800fe3e7a8bf72f8";
+const CORE_SHA256 = "9157015eff889a6dbd8c3a926947610a007609918cc34bbd3d6aa2dc5baa59bf";
 
 const bank = parseBank(raw);
 await loadEngine();
@@ -37,9 +38,23 @@ async function sha256(text: string): Promise<string> {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+async function gitBlob(text: string): Promise<string> {
+  const body = new TextEncoder().encode(text.replace(/\r\n/g, "\n"));
+  const head = new TextEncoder().encode(`blob ${body.length}\0`);
+  const all = new Uint8Array(head.length + body.length);
+  all.set(head);
+  all.set(body, head.length);
+  return [...new Uint8Array(await crypto.subtle.digest("SHA-1", all))].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 describe("copied core", () => {
   it("is the pinned upstream file, byte for byte (ignoring CRLF from checkout)", async () => {
     expect(await sha256(coreSource)).toBe(CORE_SHA256);
+    const coreBlob = await gitBlob(coreSource);
+    const bankBlob = await gitBlob(raw);
+    expect(backend).toContain(`("fingerprint-core.js", "${coreBlob}")`);
+    expect(backend).toContain(`MT_BUILTIN_BLOB: &str = "${bankBlob}"`);
+    expect(bankBlob).toBe(BANK_SOURCE.blob);
   });
 });
 

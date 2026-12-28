@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { getVersion } from "@tauri-apps/api/app";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -47,6 +47,9 @@ import { CodexTimezone } from "./components/CodexTimezone";
 import { GatewayAside } from "./components/GatewayAside";
 import { ConfirmHost, ask, askCheck } from "./components/Confirm";
 import { AttributionDialog } from "./components/AttributionDialog";
+import { type HistoryEntry, parseHistory } from "./attribution/history";
+import { buildProviderOptions } from "./attribution/providers";
+import { attributionScheduler } from "./attribution/scheduler";
 import { ContextMenu, type MenuItem, editableOf, insertText, selectedIn } from "./components/ContextMenu";
 import { ProjectHead, ProjectList } from "./components/ProjectsPage";
 import { type CopyPick, CopyProviderDialog } from "./components/CopyProviderDialog";
@@ -141,6 +144,18 @@ export default function App() {
   const [copyOpen, setCopyOpen] = useState(false);
   // Attribution test: the open dialog (it loads the fingerprint banks itself).
   const [attr, setAttr] = useState<{ n: number; agent: string; provider: string; model: string; names: Record<string, string>; pending: (pid: string) => boolean } | null>(null);
+  const [attrHistory, setAttrHistory] = useState<HistoryEntry[]>([]);
+  const schedSnap = useSyncExternalStore(attributionScheduler.subscribe, attributionScheduler.getSnapshot);
+  // Persistent scheduler for scheduled attribution tests (runs while AgentPlus stays open / in tray).
+  useEffect(() => {
+    attributionScheduler.start();
+    api.attributionHistory().then((l) => setAttrHistory(parseHistory(l))).catch(() => undefined);
+    return () => attributionScheduler.stop();
+  }, []);
+  useEffect(() => {
+    if (schedSnap.historyVersion === 0) return;
+    api.attributionHistory().then((l) => setAttrHistory(parseHistory(l))).catch(() => undefined);
+  }, [schedSnap.historyVersion]);
   const setPrefs = (p: Prefs) => { setPrefsState(p); savePrefs(p); };
   useEffect(() => applyPrefs(prefs), [prefs.motion, prefs.theme, prefs.lang, prefs.privacy, prefs.hints]);
   // The window starts hidden (tauri.conf.json) so the WebView's blank white never shows;
@@ -1656,6 +1671,14 @@ export default function App() {
             onImportLink={() => setLinkOpen(true)}
             onTestAll={() => testHub(true)}
             onTestOne={testOne}
+            onAttribution={() => {
+              const firstLib = lib[0];
+              const firstAgent = allStates.find((a) => a.providers.some((p) => p.baseUrl));
+              const targetAgent = firstLib ? "library" : (firstAgent?.id ?? "codex");
+              const targetProv = firstLib ? firstLib.id : (firstAgent?.providers.find((p) => p.baseUrl)?.id ?? "*");
+              const targetModel = firstLib?.models[0] ?? firstAgent?.providers.find((p) => p.baseUrl)?.models[0]?.id ?? "gpt-6.3-astra";
+              setAttr({ n: Date.now(), agent: targetAgent, provider: targetProv, model: targetModel, names: {}, pending: () => false });
+            }}
             envLabel={curEnv?.label ?? localEnvLabel()}
           />
         )}
@@ -1775,6 +1798,14 @@ export default function App() {
             settingsExtra={st.id === "codex" && gateway
               ? <CodexTimezone zone={gateway.timezone} setStatus={setGateway} flash={flash} /> : undefined}
             showPlugins={prefs.showPlugins}
+            attrHistory={attrHistory}
+            attrSchedules={schedSnap.schedules}
+            onOpenAttribution={(pid, mid) => {
+              const names = Object.fromEntries(st.providers.map((p) => [p.id, p.name]));
+              const catalog = pid === CATALOG;
+              const isPend = (p: string) => !!(draft[keys.upsertProvider(p)] || draft[keys.deleteProvider(p)] || (catalog && draft[keys.cur()]));
+              setAttr({ n: Date.now(), agent: st.id, provider: pid, model: mid, names, pending: isPend });
+            }}
             mcpTab={prefs.showMcp &&!projSt && !NO_MCP.includes(st.id) ? (
               <AgentMcpTab agent={st.id} agents={listed} drafts={drafts} setDraftFor={setDraftFor} flash={flash} onOpenPage={() => setPage("mcp")} />
             ) : undefined}
@@ -1842,10 +1873,32 @@ export default function App() {
           const n = ++importSeq.current;
           setHubDialog((d) => d && { group: g, imported: d.imported, n });
         }} onSave={hubSave} onClose={() => setHubDialog(undefined)} />}
-      {attr && (
-        <AttributionDialog key={attr.n} agent={attr.agent} provider={attr.provider} model={attr.model}
-          names={attr.names} pending={attr.pending} onClose={() => setAttr(null)} />
-      )}
+      {attr && (() => {
+        const built = buildProviderOptions({
+          currentAgent: attr.agent,
+          currentProvider: attr.provider,
+          agents: allStates,
+          library: lib,
+          drafts,
+          libraryLabel: t("common.providers"),
+        });
+        const catalogModels = allStates.find((a) => a.id === attr.agent)?.catalog?.map((m) => m.id) ?? [];
+        return (
+          <AttributionDialog
+            key={attr.n}
+            agent={attr.agent}
+            provider={attr.provider}
+            model={attr.model}
+            names={attr.names}
+            pending={attr.pending}
+            providerOptions={built.options}
+            initialProviderKey={built.initialKey}
+            catalogModels={catalogModels}
+            onHistoryChange={setAttrHistory}
+            onClose={() => setAttr(null)}
+          />
+        );
+      })()}
       {linkOpen && <ImportLinkDialog onImport={(r) => importRef.current(r)} onClose={() => setLinkOpen(false)} />}
       {envAsk && (
         <PendingDialog

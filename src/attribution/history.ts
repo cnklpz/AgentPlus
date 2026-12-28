@@ -60,6 +60,9 @@ export interface HistoryEntry extends ResultSummary {
   forward: string | null;
   /** Commit of the bank used (ModelTrace's pinned one, or the Dubias commit downloaded). */
   bank: string;
+  /** Set when produced by a scheduled attribution test. */
+  scheduleId?: string;
+  scheduleName?: string;
 }
 
 export type Outcome = "complete" | "incomplete" | "cancelled" | "failed";
@@ -91,7 +94,15 @@ export function summarize(r: RunReport, candidate: string): ResultSummary {
 }
 
 /** The entry to keep for a run of `target` (the backend adds `id` and `at`). */
-export function historyEntry(engine: EngineId, target: AttributionTarget, providerName: string | null, candidate: string, r: RunReport, bank: string): Omit<HistoryEntry, "id" | "at"> {
+export function historyEntry(
+  engine: EngineId,
+  target: AttributionTarget,
+  providerName: string | null,
+  candidate: string,
+  r: RunReport,
+  bank: string,
+  schedule?: { id: string; name: string },
+): Omit<HistoryEntry, "id" | "at"> {
   return {
     v: HISTORY_VERSION,
     engine,
@@ -104,6 +115,7 @@ export function historyEntry(engine: EngineId, target: AttributionTarget, provid
     url: target.url,
     forward: target.gateway?.route ?? null,
     bank,
+    ...(schedule ? { scheduleId: schedule.id, scheduleName: schedule.name } : {}),
     ...summarize(r, candidate),
   };
 }
@@ -154,6 +166,8 @@ function isEntry(v: unknown): v is HistoryEntry {
   // v1: ModelTrace, no `engine`; v2: `engine` names the bank.
   const engine = v.v === 1 ? (v.engine === undefined ? "modeltrace" : null) : v.v === HISTORY_VERSION && ENGINE_IDS.includes(v.engine as EngineId) ? v.engine : null;
   if (!engine) return false;
+  if (v.scheduleId !== undefined && !str(v.scheduleId)) return false;
+  if (v.scheduleName !== undefined && !str(v.scheduleName)) return false;
   return str(v.id) && num(v.at)
     && [v.agent, v.provider, v.model, v.candidate, v.api, v.url, v.bank].every(str) && strOrNull(v.providerName) && strOrNull(v.forward)
     && num(v.requested) && num(v.requests) && typeof v.requestsExact === "boolean" && num(v.valid) && typeof v.cancelled === "boolean"

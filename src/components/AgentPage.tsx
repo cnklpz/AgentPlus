@@ -1,5 +1,8 @@
 import { Fragment, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { type AgentId, type AgentState, type Issue, type Model, type ModelField, type ModelFieldValue, type ModelGuess, type ModelInput, type ModelTag, type Setting, type SettingValue, api, isProjectId } from "../api";
+import type { HistoryEntry } from "../attribution/history";
+import type { AttributionSchedule } from "../attribution/schedule";
+import { badgeTooltip, latestModelBadge, latestProviderBadge, modelBadgeLabel } from "../attribution/status";
 import {
   CATALOG, type Draft, type ViewModel, type ViewProvider, currentProvider, defaultModel, deleteModel, discardNewModel, editProvider, guessedModel, hasDefaultModel, isEnabled, isVisible, issueStaged, keys, mergeExtra, opCount,
   pluginOn, providerModelCount, setModelVisible, setPluginEnabled, setSetting, setSettingIn, settingValue, excludedOn, syncKeys, upsertModel, viewModels, viewProviders, visibleCount, visibleModelCount, withOp,
@@ -70,6 +73,11 @@ interface Props {
   skillsTab?: ReactNode;
   /** Whether the Plugins tab is shown (Settings → Interface). */
   showPlugins: boolean;
+  /** Persisted attribution history & schedules for inline card/model status badges. */
+  attrHistory?: HistoryEntry[];
+  attrSchedules?: AttributionSchedule[];
+  /** Opens the attribution dialog for `(provider, model)` of this agent. */
+  onOpenAttribution?: (provider: string, model: string) => void;
 }
 
 export function AgentPage(props: Props) {
@@ -170,24 +178,29 @@ export function AgentPage(props: Props) {
               <button className="btn small" onClick={onTestAll}><Icon.pulse />{t("agentPage.testAll")}</button>
             </div>
             <div className="pgrid">
-              {providers.map((p) => (
-                <ProviderCard
-                  key={p.id}
-                  p={p}
-                  mode={st.mode}
-                  isCurrent={st.mode === "single" && cur === p.id}
-                  switching={st.currentProvider !== p.id}
-                  selected={props.selectedProvider === p.id}
-                  enabled={p.isNew || isEnabled(p, draft)}
-                  visible={providerModelCount(p, draft)}
-                  latency={testUrl(p) ? latency[testUrl(p)!] : undefined}
-                  readonly={st.readonly}
-                  onSelect={() => props.onSelectProvider(p.id)}
-                  onModels={() => { setRailSel(p.id); setTab("models"); }}
-                  onAction={() => props.onProviderAction(p)}
-                  onTest={() => { const u = testUrl(p); if (u) props.onTestOne(u); }}
-                />
-              ))}
+              {providers.map((p) => {
+                const attrBadge = latestProviderBadge(props.attrHistory ?? [], props.attrSchedules ?? [], st.id, p.id);
+                return (
+                  <ProviderCard
+                    key={p.id}
+                    p={p}
+                    mode={st.mode}
+                    isCurrent={st.mode === "single" && cur === p.id}
+                    switching={st.currentProvider !== p.id}
+                    selected={props.selectedProvider === p.id}
+                    enabled={p.isNew || isEnabled(p, draft)}
+                    visible={providerModelCount(p, draft)}
+                    latency={testUrl(p) ? latency[testUrl(p)!] : undefined}
+                    readonly={st.readonly}
+                    onSelect={() => props.onSelectProvider(p.id)}
+                    onModels={() => { setRailSel(p.id); setTab("models"); }}
+                    onAction={() => props.onProviderAction(p)}
+                    onTest={() => { const u = testUrl(p); if (u) props.onTestOne(u); }}
+                    attribution={attrBadge}
+                    onAttribution={attrBadge && props.onOpenAttribution ? () => props.onOpenAttribution!(p.id, attrBadge.model) : undefined}
+                  />
+                );
+              })}
               {!st.accountOnly && <button className="pcard-add" disabled={st.readonly} onClick={props.onAddProvider}><Icon.plus size={18} />{t("common.addProvider")}</button>}
               {props.onCopyProvider && !st.accountOnly && (
                 <button className="pcard-add" disabled={st.readonly} onClick={props.onCopyProvider}><Icon.copy size={18} />{t("agentPage.copyProvider")}<span className="tiny hint">{t("agentPage.copyProviderHint")}</span></button>
@@ -204,6 +217,7 @@ export function AgentPage(props: Props) {
               title={t("agentPage.catalogTitle", { file: st.catalogFile ?? "" })}
               note={t("agentPage.catalogNote")}
               pid={CATALOG}
+              attrProvider={cur ?? st.currentProvider ?? null}
               fetchFrom={cur && cur !== "openai" ? cur : null}
               models={viewModels(CATALOG, st.catalog, draft)}
               base={st.catalog}
@@ -212,6 +226,9 @@ export function AgentPage(props: Props) {
               readonly={st.readonly}
               onToggle={toggleModel}
               flash={props.flash}
+              attrHistory={props.attrHistory}
+              attrSchedules={props.attrSchedules}
+              onOpenAttribution={props.onOpenAttribution}
             />
             {official}
             </div>
@@ -250,6 +267,7 @@ export function AgentPage(props: Props) {
                     title={sel.name}
                     note={sel.builtin ? t("agentPage.builtinNote", { name: st.name }) : inherited ? t("agentPage.inheritedNote") : enabled ? t("agentPage.enabledNote") : t("agentPage.disabledNote")}
                     pid={sel.id}
+                    attrProvider={sel.id}
                     fetchFrom={sel.builtin || inherited || !sel.baseUrl ? null : sel.id}
                     models={viewModels(sel.id, sel.models, draft)}
                     base={sel.models}
@@ -258,6 +276,9 @@ export function AgentPage(props: Props) {
                     readonly={st.readonly || !enabled || sel.builtin || inherited}
                     onToggle={toggleModel}
                     flash={props.flash}
+                    attrHistory={props.attrHistory}
+                    attrSchedules={props.attrSchedules}
+                    onOpenAttribution={props.onOpenAttribution}
                   />
                 </div>
               );
@@ -511,6 +532,8 @@ interface ModelTableProps {
   title: string;
   note: string;
   pid: string;
+  /** Provider id whose attribution results apply to these model rows. */
+  attrProvider: string | null;
   /** Provider id to fetch the model list from (null = can't fetch). */
   fetchFrom: string | null;
   models: ViewModel[];
@@ -521,6 +544,9 @@ interface ModelTableProps {
   readonly: boolean;
   onToggle: (pid: string, m: Model) => void;
   flash: Flash;
+  attrHistory?: HistoryEntry[];
+  attrSchedules?: AttributionSchedule[];
+  onOpenAttribution?: (provider: string, model: string) => void;
 }
 
 /** Backend capability tags (`cap:*`), replaced by the ones below (they would lag behind pending edits). */
@@ -566,7 +592,7 @@ function capTags(fields: ModelField[], extra: Model["extra"]): string[] {
 
 const sameVal = (a: ModelFieldValue | undefined, b: ModelFieldValue | undefined) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
-function ModelTable({ st, title, note, pid, fetchFrom, models, base, draft, setDraft, readonly, onToggle, flash }: ModelTableProps) {
+function ModelTable({ st, title, note, pid, attrProvider, fetchFrom, models, base, draft, setDraft, readonly, onToggle, flash, attrHistory, attrSchedules, onOpenAttribution }: ModelTableProps) {
   const hasNames = st.id !== "zcode"; // ZCode has no per-model display name
   const hasContext = st.id !== "droid"; // Droid has no context-window field
   const fields = st.modelFields ?? [];
@@ -707,6 +733,9 @@ function ModelTable({ st, title, note, pid, fetchFrom, models, base, draft, setD
         const speeds = speedTags(fields, m.extra);
         const tags = (fields.length ? m.tags.filter((g) => !isCapTag(g)) : m.tags).filter((g) => !hasDefault || g.id !== "role:default");
         const isDefault = hasDefault && m.id === dflt.id;
+        const attrBadge = !m.isDeleted && attrProvider
+          ? latestModelBadge(attrHistory ?? [], attrSchedules ?? [], st.id, attrProvider, m.id)
+          : null;
         return (
           <div key={m.id} className={`mrow${m.isDeleted ? " deleted" : ""}`} data-ctx="model" data-pid={pid} data-mid={m.id} data-editable={editable ? "1" : undefined}
             title={editable ? t("agentPage.dblClickEdit") : undefined}
@@ -720,6 +749,13 @@ function ModelTable({ st, title, note, pid, fetchFrom, models, base, draft, setD
                 {isDefault && <span className={`mtag${dflt.pending ? " new" : ""}`}>{t("agentPage.tagDefault")}</span>}
                 {speeds.map((x) => <span key={x} className="mtag fast">{x}</span>)}
                 {tags.map((g) => <span key={g.id} className={`mtag${g.id === "fast" ? " fast" : ""}`}>{g.label}</span>)}
+                {attrBadge && (
+                  <button type="button" className={`mtag mtag-attr ${attrBadge.tone}`} title={badgeTooltip(attrBadge)}
+                    onClick={(e) => { e.stopPropagation(); onOpenAttribution?.(attrProvider ?? pid, m.id); }}>
+                    <span className="pcard-attr-dot" aria-hidden="true" />
+                    <span>{modelBadgeLabel(attrBadge)}</span>
+                  </button>
+                )}
               </span>
               {((hasNames && m.name && m.name !== m.id) || caps.length > 0) && (
                 <span className="row gap6 minw0 msub">

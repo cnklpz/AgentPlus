@@ -1,9 +1,9 @@
 # Model attribution: third-party notice
 
-The attribution test scores against two fingerprint banks: ModelTrace's, built in, and
-Dubias's, downloaded from GitHub when the user asks (see "Dubias" below). `engines.ts` puts
-both behind one interface; each writes its own challenges, since a bank is only valid for the
-prompts it was enrolled with.
+The attribution test scores against two fingerprint banks: ModelTrace's (bundled, and updatable
+from GitHub on request) and Dubias's (downloaded from GitHub when the user asks, see "Dubias"
+below). `engines.ts` puts both behind one interface; each writes its own challenges, since a bank
+is only valid for the prompts it was enrolled with.
 
 ## ModelTrace
 
@@ -11,17 +11,23 @@ The attribution test scores answers with the code of [ModelTrace](https://github
 by xqy2006, used under the MIT License (full text in `LICENSE-ModelTrace.txt`, also shown in the
 attribution dialog under "Source and license").
 
-Pinned commit: `09a0ae5009d943aa6cb5dd3c914b83b7e70826ac` (the "Absolute-Dominance v6" bank)
+Pinned commit: `9dfc8ae9e6a162b5a7f27e088bf7db7e2ecca6ab` (the "Absolute-Dominance v6" bank)
 
-| File here | Upstream file | Upstream blob SHA-256 (LF) |
-|---|---|---|
-| `unified_bank.json` (verbatim copy) | `data/unified_bank.json` | `77e3a4b469ffdd8de4a546cc790cf71b72caf6e3de777ccb82e2ce9d39b697f7` |
-| `fingerprint-core.js` (verbatim copy) | `static/fingerprint-core.js` | `41d2db86d6a9cf6b1e8a4b6e57bf334279babcd2cecfd9c4800fe3e7a8bf72f8` |
-| `LICENSE-ModelTrace.txt` (verbatim copy) | `LICENSE` | `238afb57e498990742f84b9ce6167b4e256ac06104a9938ce953bc41c14bea51` |
-| `challenge.ts` (TypeScript port) | `static/challenge-browser.js` | `5d24f43c68f0f206d10b1bbdadd8b4903e600ba121bbc15f93f35cd0663425a2` |
+| File here | Upstream file | Upstream blob SHA-256 (LF) | Git blob id |
+|---|---|---|---|
+| `unified_bank.json` (verbatim copy) | `data/unified_bank.json` | `8d5484b9e67df606d9bf00e59525be43c03386760176a13c42d92d37f723334a` | `895838cab3a7ff64a443e1cb40c891abe3f9a4d9` |
+| `fingerprint-core.js` (verbatim copy) | `static/fingerprint-core.js` | `9157015eff889a6dbd8c3a926947610a007609918cc34bbd3d6aa2dc5baa59bf` | `325ed3b8a483df922c7ae7d028f69bdb1a9fc6db` |
+| `LICENSE-ModelTrace.txt` (verbatim copy) | `LICENSE` | `238afb57e498990742f84b9ce6167b4e256ac06104a9938ce953bc41c14bea51` | `ce5be481b5259e4df7a182d6df0b2f21661f21a6` |
+| `challenge.ts` (TypeScript port) | `static/challenge-browser.js` | `5d24f43c68f0f206d10b1bbdadd8b4903e600ba121bbc15f93f35cd0663425a2` | `d6efe820dd6d1dca62019e815c47b83badebb76e` |
 
-`bank.test.ts` and `core.test.ts` check the copied bank and core against the hashes above; the
-app never downloads ModelTrace's bank and never contacts ModelTrace.
+`bank.test.ts` and `core.test.ts` check the copied bank and core against the hashes above (and
+that the backend checks downloads against the same scoring-file blob ids). "Check for updates" in
+the dialog has the backend (`src-tauri/src/attribution_bank.rs`) take the newest commit of `main`,
+check that `static/fingerprint-core.js` and `static/challenge-browser.js` still have the blob ids
+above (otherwise the data may need code this build lacks, and the download is refused), then fetch
+`data/unified_bank.json` of that commit from `raw.githubusercontent.com`, check it against its blob
+id, validate its `v6_portable` schema, and keep it under `~/.agentplus/attribution/modeltrace/`.
+Answers are scored on this computer; nothing is sent to ModelTrace.
 
 The scoring core is used as is, not ported: v6 is a large numeric model (sequence features,
 per-view scores, an unknown-source class and an accept/reject rule), and a copy keeps it

@@ -125,7 +125,7 @@ fn resolve(agent: &str, provider: &str, model: &str) -> anyhow::Result<Resolved>
     let (base, key, api) = match adapters::provider_endpoint(agent, &entry) {
         Ok(e) => e,
         Err(e) => {
-            t.blocked = if catalog && entry == "openai" {
+            t.blocked = if adapters::base_agent(agent) == codex::ID && entry == "openai" {
                 blocked("signIn", l(
                     "Codex is on its built-in OpenAI provider, which uses the ChatGPT sign-in. Only providers with a base URL and API key can be tested.",
                     "Codex 正在使用内置的 OpenAI 供应商（ChatGPT 登录），只能测试有地址和密钥的供应商。",
@@ -672,6 +672,75 @@ pub fn history_delete(ids: Option<Vec<String>>) -> anyhow::Result<Vec<Value>> {
     Ok(list)
 }
 
+// ---------------------------------------------------------------- schedules
+
+const SCHEDULES_MAX: usize = 50;
+const SCHEDULE_ENTRY_MAX: usize = 128 * 1024;
+static SCHEDULES_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn schedules_path() -> std::path::PathBuf {
+    crate::util::agentplus_dir().join("attribution-schedules.json")
+}
+
+/// Saved scheduled attribution tests, newest first.
+pub fn schedules() -> Vec<Value> {
+    std::fs::read_to_string(schedules_path())
+        .ok()
+        .and_then(|t| serde_json::from_str::<Vec<Value>>(&t).ok())
+        .map(|v| v.into_iter().filter(Value::is_object).collect())
+        .unwrap_or_default()
+}
+
+fn save_schedules(list: &[Value]) -> anyhow::Result<()> {
+    let path = schedules_path();
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    crate::util::write_private_atomic(&path, serde_json::to_string(list)?.as_bytes())
+}
+
+/// Creates or updates a scheduled test entry; returns the whole list.
+pub fn schedule_save(mut entry: Value) -> anyhow::Result<Vec<Value>> {
+    let invalid = || anyhow::anyhow!(l("Invalid schedule", "定时测试配置无效"));
+    let o = entry.as_object_mut().ok_or_else(invalid)?;
+    let now = chrono::Utc::now();
+    let now_ms = now.timestamp_millis();
+    let id = o
+        .get("id")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(String::from)
+        .unwrap_or_else(|| format!("sch-{:x}", now.timestamp_micros()));
+    o.insert("id".into(), json!(id));
+    if !o.get("createdAt").and_then(Value::as_i64).is_some_and(|v| v > 0) {
+        o.insert("createdAt".into(), json!(now_ms));
+    }
+    o.insert("updatedAt".into(), json!(now_ms));
+    if entry.to_string().len() > SCHEDULE_ENTRY_MAX {
+        return Err(invalid());
+    }
+    let _g = crate::util::lock(&SCHEDULES_LOCK);
+    let mut list = schedules();
+    if let Some(pos) = list.iter().position(|e| e.get("id").and_then(Value::as_str) == Some(id.as_str())) {
+        list[pos] = entry;
+    } else {
+        list.insert(0, entry);
+        list.truncate(SCHEDULES_MAX);
+    }
+    save_schedules(&list)?;
+    Ok(list)
+}
+
+/// Deletes a scheduled test by id; returns what is left.
+pub fn schedule_delete(id: &str) -> anyhow::Result<Vec<Value>> {
+    let _g = crate::util::lock(&SCHEDULES_LOCK);
+    let mut list = schedules();
+    list.retain(|e| e.get("id").and_then(Value::as_str) != Some(id));
+    save_schedules(&list)?;
+    Ok(list)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1128,6 +1197,23 @@ wire_api = \"responses\"
         // A damaged file reads as no history.
         std::fs::write(history_path(), "{not json").unwrap();
         assert!(history().is_empty());
+    }
+
+    #[test]
+    fn schedules_create_update_and_delete() {
+        let _h = crate::util::TestHome::new("attribution-schedules");
+        assert!(schedules().is_empty());
+        let list = schedule_save(json!({ "name": "Hourly", "enabled": true })).unwrap();
+        assert_eq!(list.len(), 1);
+        let id = list[0]["id"].as_str().unwrap().to_string();
+        assert!(id.starts_with("sch-") && list[0]["createdAt"].is_i64() && list[0]["updatedAt"].is_i64());
+        let updated = schedule_save(json!({ "id": id, "name": "Hourly v2", "enabled": false, "createdAt": list[0]["createdAt"] })).unwrap();
+        assert_eq!(updated.len(), 1);
+        assert_eq!(updated[0]["name"], "Hourly v2");
+        assert_eq!(updated[0]["createdAt"], list[0]["createdAt"]);
+        assert!(schedule_save(json!([1])).is_err());
+        let left = schedule_delete(&id).unwrap();
+        assert!(left.is_empty() && schedules().is_empty());
     }
 
     #[test]

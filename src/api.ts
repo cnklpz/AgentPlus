@@ -757,6 +757,17 @@ export interface AttributionBankInfo {
   };
 }
 
+/** The downloaded ModelTrace fingerprint bank metadata. */
+export interface ModelTraceBankInfo {
+  repository: string;
+  commit: string;
+  committedAt: string;
+  downloadedAt: number;
+  checkedAt: number;
+  bankBlob: string;
+  modelsCount: number;
+}
+
 /** Download progress: bytes of the bank or detector as they arrive, out of `total` when known. */
 export interface AttributionBankProgress {
   step: "check" | "bank" | "detector";
@@ -1357,6 +1368,20 @@ const real = {
     if (onProgress) ch.onmessage = onProgress;
     return invoke<{ info: AttributionBankInfo; updated: boolean }>("attribution_bank_download", { onProgress: ch });
   },
+  /** The downloaded ModelTrace bank metadata, or null before any download. */
+  attributionMtBankInfo: () => invoke<ModelTraceBankInfo | null>("attribution_mt_bank_info"),
+  /** The downloaded ModelTrace `unified_bank.json` bytes. */
+  attributionMtBankData: () => invoke<ArrayBuffer>("attribution_mt_bank_data"),
+  /** Downloads ModelTrace's newest bank from GitHub. */
+  attributionMtBankDownload: (onProgress?: (p: AttributionBankProgress) => void) => {
+    const ch = new Channel<AttributionBankProgress>();
+    if (onProgress) ch.onmessage = onProgress;
+    return invoke<{ info: ModelTraceBankInfo; updated: boolean }>("attribution_mt_bank_download", { onProgress: ch });
+  },
+  /** Saved scheduled attribution tests, newest first. */
+  attributionSchedules: () => invoke<unknown[]>("attribution_schedules"),
+  attributionScheduleSave: (entry: object) => invoke<unknown[]>("attribution_schedule_save", { entry }),
+  attributionScheduleDelete: (id: string) => invoke<unknown[]>("attribution_schedule_delete", { id }),
   officialStatus: () => invoke<OfficialFetch>("codex_official_status"),
   officialStart: () => invoke<OfficialFetch>("codex_official_start"),
   officialFinish: () => invoke<FetchedModel[]>("codex_official_finish"),
@@ -1438,7 +1463,112 @@ const sleep = (ms: number) => new Promise<void>((r) => window.setTimeout(r, ms))
 let demoCancel = false;
 /** Browser demo: attribution samples sent so far. */
 let demoAttrCalls = 0;
-let demoAttrHistory: unknown[] = [];
+const DEMO_NOW = Date.now();
+let demoAttrHistory: unknown[] = [
+  {
+    v: 2, id: "demo-h1", at: DEMO_NOW - 18 * 60_000, engine: "modeltrace",
+    agent: "codex", provider: "relay", providerName: "Relay", model: "gpt-6-astra", candidate: "gpt-6-astra",
+    api: "responses", url: "https://relay.example.com/v1/responses", forward: null, bank: "9dfc8ae9e6a162b5a7f27e088bf7db7e2ecca6ab",
+    scheduleId: "demo-sch-1", scheduleName: "Codex Relay 巡检",
+    requested: 3, requests: 3, requestsExact: true, valid: 3, cancelled: false,
+    rows: [
+      { index: 1, expectedCount: 318, status: "valid", kind: null, error: null, httpStatus: 200, requests: 1, ms: 4200, parsedNumbers: 318, minimumNumbers: 175 },
+      { index: 2, expectedCount: 326, status: "valid", kind: null, error: null, httpStatus: 200, requests: 1, ms: 3900, parsedNumbers: 326, minimumNumbers: 180 },
+      { index: 3, expectedCount: 312, status: "valid", kind: null, error: null, httpStatus: 200, requests: 1, ms: 4100, parsedNumbers: 312, minimumNumbers: 172 },
+    ],
+    scores: {
+      own: { probability: 0.986, rank: 1 }, candidates: 23,
+      top: [
+        { model: "gpt-6-astra", displayName: "gpt-6-astra", probability: 0.986 },
+        { model: "gpt-6.2-astra", displayName: "gpt-6.2-astra", probability: 0.009 },
+        { model: "gpt-6-sol", displayName: "gpt-6-sol", probability: 0.002 },
+      ],
+      families: [{ family: "gpt", displayName: "GPT", probability: 0.997 }],
+      unknown: 0.003,
+      decision: { accepted: true, model: "gpt-6-astra", reason: null },
+      verdict: "scored",
+    },
+  },
+  {
+    v: 2, id: "demo-h2", at: DEMO_NOW - 24 * 60_000, engine: "modeltrace",
+    agent: "codex", provider: "openrouter", providerName: "OpenRouter", model: "gpt-6-sol", candidate: "gpt-6-sol",
+    api: "responses", url: "https://openrouter.ai/api/v1/responses", forward: null, bank: "9dfc8ae9e6a162b5a7f27e088bf7db7e2ecca6ab",
+    scheduleId: "demo-sch-1", scheduleName: "Codex Relay 巡检",
+    requested: 3, requests: 3, requestsExact: true, valid: 3, cancelled: false,
+    rows: [
+      { index: 1, expectedCount: 320, status: "valid", kind: null, error: null, httpStatus: 200, requests: 1, ms: 3600, parsedNumbers: 320, minimumNumbers: 176 },
+      { index: 2, expectedCount: 315, status: "valid", kind: null, error: null, httpStatus: 200, requests: 1, ms: 3800, parsedNumbers: 315, minimumNumbers: 174 },
+      { index: 3, expectedCount: 330, status: "valid", kind: null, error: null, httpStatus: 200, requests: 1, ms: 3700, parsedNumbers: 330, minimumNumbers: 182 },
+    ],
+    scores: {
+      own: { probability: 0.018, rank: 7 }, candidates: 23,
+      top: [
+        { model: "gpt-5.5", displayName: "gpt-5.5", probability: 0.942 },
+        { model: "gpt-5.6-sol", displayName: "gpt-5.6-sol", probability: 0.031 },
+        { model: "gpt-6-sol", displayName: "gpt-6-sol", probability: 0.018 },
+      ],
+      families: [{ family: "gpt", displayName: "GPT", probability: 0.994 }],
+      unknown: 0.006,
+      decision: { accepted: true, model: "gpt-5.5", reason: null },
+      verdict: "scored",
+    },
+  },
+  {
+    v: 2, id: "demo-h3", at: DEMO_NOW - 45 * 60_000, engine: "modeltrace",
+    agent: "codex", provider: "relay", providerName: "Relay", model: "gpt-6-sol", candidate: "gpt-6-sol",
+    api: "responses", url: "https://relay.example.com/v1/responses", forward: null, bank: "9dfc8ae9e6a162b5a7f27e088bf7db7e2ecca6ab",
+    requested: 3, requests: 3, requestsExact: true, valid: 3, cancelled: false,
+    rows: [
+      { index: 1, expectedCount: 310, status: "valid", kind: null, error: null, httpStatus: 200, requests: 1, ms: 4100, parsedNumbers: 310, minimumNumbers: 171 },
+      { index: 2, expectedCount: 325, status: "valid", kind: null, error: null, httpStatus: 200, requests: 1, ms: 4300, parsedNumbers: 325, minimumNumbers: 179 },
+      { index: 3, expectedCount: 319, status: "valid", kind: null, error: null, httpStatus: 200, requests: 1, ms: 4000, parsedNumbers: 319, minimumNumbers: 176 },
+    ],
+    scores: {
+      own: { probability: 0.412, rank: 1 }, candidates: 23,
+      top: [
+        { model: "gpt-6-sol", displayName: "gpt-6-sol", probability: 0.412 },
+        { model: "gpt-6.1-sol", displayName: "gpt-6.1-sol", probability: 0.368 },
+        { model: "gpt-6.2-sol", displayName: "gpt-6.2-sol", probability: 0.140 },
+      ],
+      families: [{ family: "gpt", displayName: "GPT", probability: 0.960 }],
+      unknown: 0.040,
+      decision: { accepted: false, model: null, reason: "rivalTooClose" },
+      verdict: "scored",
+    },
+  },
+];
+let demoAttrSchedules: unknown[] = [
+  {
+    v: 1, id: "demo-sch-1", name: "Codex Relay 巡检", enabled: true, model: "gpt-6-astra",
+    targets: [
+      { agent: "codex", provider: "relay", providerName: "Relay" },
+      { agent: "codex", provider: "openrouter", providerName: "OpenRouter" },
+    ],
+    mode: "modeltrace", runs: 3, intervalMinutes: 60,
+    createdAt: DEMO_NOW - 86_400_000, updatedAt: DEMO_NOW - 18 * 60_000,
+    lastRunAt: DEMO_NOW - 18 * 60_000, nextRunAt: DEMO_NOW + 42 * 60_000,
+    lastRun: {
+      at: DEMO_NOW - 18 * 60_000, durationMs: 24_500,
+      targets: [
+        {
+          agent: "codex", provider: "relay", providerName: "Relay", outcome: "complete",
+          results: [{ engine: "modeltrace", outcome: "complete", ownProbability: 0.986, ownRank: 1, bestModel: "gpt-6-astra", bestProbability: 0.986, verdict: "scored", accepted: true, valid: 3, requested: 3 }],
+        },
+        {
+          agent: "codex", provider: "openrouter", providerName: "OpenRouter", outcome: "complete",
+          results: [{ engine: "modeltrace", outcome: "complete", ownProbability: 0.018, ownRank: 7, bestModel: "gpt-5.5", bestProbability: 0.942, verdict: "scored", accepted: true, valid: 3, requested: 3 }],
+        },
+      ],
+    },
+  },
+  {
+    v: 1, id: "demo-sch-2", name: "Luna 监控", enabled: true, model: "gpt-6-luna",
+    targets: [{ agent: "codex", provider: "relay", providerName: "Relay" }],
+    mode: "modeltrace", runs: 3, intervalMinutes: 120,
+    createdAt: DEMO_NOW - 3_600_000, updatedAt: DEMO_NOW - 3_600_000,
+    lastRunAt: null, nextRunAt: DEMO_NOW + 95 * 60_000, lastRun: null,
+  },
+];
 
 /** The demo agents, as running as the demo has started them. */
 async function fixture(): Promise<AgentState[]> {
@@ -2080,6 +2210,23 @@ const demo: typeof real = {
   attributionBankInfo: async () => null,
   attributionBankDetector: async () => new ArrayBuffer(0),
   attributionBankDownload: async () => { await sleep(600); throw new Error(l("Downloading a fingerprint bank needs the app", "下载指纹库需要在应用里进行")); },
+  attributionMtBankInfo: async () => null,
+  attributionMtBankData: async () => new ArrayBuffer(0),
+  attributionMtBankDownload: async () => { await sleep(600); throw new Error(l("Downloading a fingerprint bank needs the app", "下载指纹库需要在应用里进行")); },
+  attributionSchedules: async () => demoAttrSchedules,
+  attributionScheduleSave: async (entry) => {
+    const e = entry as { id?: string; createdAt?: number };
+    const now = Date.now();
+    const id = e.id && e.id.trim() ? e.id : `sch-${now.toString(16)}`;
+    const next = { ...entry, id, createdAt: e.createdAt || now, updatedAt: now };
+    const at = demoAttrSchedules.findIndex((x) => (x as { id: string }).id === id);
+    demoAttrSchedules = at >= 0 ? demoAttrSchedules.map((x, i) => (i === at ? next : x)) : [next, ...demoAttrSchedules].slice(0, 50);
+    return demoAttrSchedules;
+  },
+  attributionScheduleDelete: async (id) => {
+    demoAttrSchedules = demoAttrSchedules.filter((x) => (x as { id: string }).id !== id);
+    return demoAttrSchedules;
+  },
   testProvider: async (_a, _p, model) => {
     await sleep(700);
     return model.includes("bad")

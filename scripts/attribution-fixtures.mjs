@@ -10,7 +10,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
-const COMMIT = "09a0ae5009d943aa6cb5dd3c914b83b7e70826ac";
+const COMMIT = "9dfc8ae9e6a162b5a7f27e088bf7db7e2ecca6ab";
 const root = process.argv[2];
 if (!root) {
   console.error("usage: node scripts/attribution-fixtures.mjs <ModelTrace checkout>");
@@ -116,8 +116,9 @@ const CASES = [
     outputs: [out(commas(draw("gpt-6.2-sol", 315, 91)), 315), out(commas(draw("gpt-6.2-sol", 330, 92)), 330), out(commas(draw("gpt-6.2-sol", 341, 93)), 341)],
   },
   { name: "gpt-6.2-astra, one answer", outputs: [out(commas(draw("gpt-6.2-astra", 322, 94)), 322)] },
+  { name: "gpt-6.3-astra, three answers", outputs: [out(commas(draw("gpt-6.3-astra", 312, 95)), 312), out(commas(draw("gpt-6.3-astra", 325, 96)), 325), out(commas(draw("gpt-6.3-astra", 338, 97)), 338)] },
   // Close siblings: the top candidate doesn't lead the runner-up by enough to be named.
-  { name: "too close to a sibling", outputs: [out(commas(draw("gpt-6.1-sol", 320, 192)), 320)] },
+  { name: "too close to a sibling", outputs: [out(commas(draw("gpt-6.2-astra", 320, 24)), 320)] },
   { name: "no expected count: minimum is 80", outputs: [out(commas(draw("gpt-5.6-luna", 90, 71)), 0)] },
   { name: "nothing usable", outputs: [out("I can't help with that.", 300), out(commas(draw("gpt-5.5", 150, 81)), 300)] },
 ];

@@ -316,6 +316,42 @@ async fn attribution_bank_download(on_progress: tauri::ipc::Channel<attribution_
     blocking(move || attribution_bank::download(&|p| { let _ = on_progress.send(p); })).await
 }
 
+/// The downloaded ModelTrace fingerprint bank metadata, or None before the first download.
+#[tauri::command]
+async fn attribution_mt_bank_info() -> Result<Option<attribution_bank::ModelTraceInfo>, String> {
+    blocking(|| Ok(attribution_bank::modeltrace_info())).await
+}
+
+/// The downloaded ModelTrace `unified_bank.json`, as raw UTF-8 bytes.
+#[tauri::command]
+async fn attribution_mt_bank_data() -> Result<tauri::ipc::Response, String> {
+    blocking(|| attribution_bank::modeltrace_bank().map(tauri::ipc::Response::new)).await
+}
+
+/// Downloads ModelTrace's newest fingerprint bank from GitHub, reporting progress to `on_progress`.
+#[tauri::command]
+async fn attribution_mt_bank_download(on_progress: tauri::ipc::Channel<attribution_bank::Progress>) -> Result<attribution_bank::ModelTraceOutcome, String> {
+    blocking(move || attribution_bank::modeltrace_download(&|p| { let _ = on_progress.send(p); })).await
+}
+
+/// Saved scheduled attribution tests, newest first.
+#[tauri::command]
+async fn attribution_schedules() -> Result<Vec<serde_json::Value>, String> {
+    blocking(|| Ok(attribution::schedules())).await
+}
+
+/// Creates or updates a scheduled attribution test.
+#[tauri::command]
+async fn attribution_schedule_save(entry: serde_json::Value) -> Result<Vec<serde_json::Value>, String> {
+    blocking(move || attribution::schedule_save(entry)).await
+}
+
+/// Deletes a scheduled attribution test by id.
+#[tauri::command]
+async fn attribution_schedule_delete(id: String) -> Result<Vec<serde_json::Value>, String> {
+    blocking(move || attribution::schedule_delete(&id)).await
+}
+
 /// Model ids straight from a library entry's upstream (used while an agent goes through the gateway).
 #[tauri::command]
 async fn fetch_models_lib(id: String) -> Result<Vec<String>, String> {
@@ -1208,6 +1244,12 @@ pub fn run() {
             attribution_bank_info,
             attribution_bank_detector,
             attribution_bank_download,
+            attribution_mt_bank_info,
+            attribution_mt_bank_data,
+            attribution_mt_bank_download,
+            attribution_schedules,
+            attribution_schedule_save,
+            attribution_schedule_delete,
             codex_official_status,
             codex_official_start,
             codex_official_finish,

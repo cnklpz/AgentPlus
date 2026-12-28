@@ -1,12 +1,11 @@
-//! The Dubias fingerprint bank (https://github.com/Ikaleio/dubias), downloaded on request.
-//! ModelTrace's bank ships with the app; Dubias's is fetched from GitHub when the user asks,
-//! because it gains new models every few days. The frontend scores with Dubias's own code,
-//! copied verbatim into `src/attribution/dubias` (see `src/attribution/NOTICE.md`).
+//! Fingerprint banks downloaded on request from GitHub:
+//! - Dubias (https://github.com/Ikaleio/dubias): downloaded on demand.
+//! - ModelTrace (https://github.com/xqy2006/ModelTrace): ships with the app, and can pull newer
+//!   banks from GitHub the same way.
 //!
-//! A download takes the newest commit on the default branch, refuses it when the scoring code
+//! Each download takes the newest commit on the default branch, refuses it when the scoring code
 //! there differs from the copy this build carries (its data may need code we don't have), and
-//! fetches the bank and the detector of that one commit, checked against their git blob ids.
-//! Only the part of the bank scoring reads is kept (the full file is about 20 MB).
+//! fetches the data files of that one commit, checked against their git blob ids.
 
 use crate::i18n::l;
 use serde::Serialize;
@@ -18,6 +17,20 @@ use std::time::Duration;
 const REPO: &str = "Ikaleio/dubias";
 const BRANCH: &str = "main";
 pub const REPOSITORY_URL: &str = "https://github.com/Ikaleio/dubias";
+
+const MT_REPO: &str = "xqy2006/ModelTrace";
+const MT_BRANCH: &str = "main";
+pub const MT_REPOSITORY_URL: &str = "https://github.com/xqy2006/ModelTrace";
+/// Git blob ids of ModelTrace's scoring files at `BANK_SOURCE.commit` in `src/attribution/bank.ts`.
+const MT_SCORING_FILES: &[(&str, &str)] = &[
+    ("fingerprint-core.js", "325ed3b8a483df922c7ae7d028f69bdb1a9fc6db"),
+    ("challenge-browser.js", "d6efe820dd6d1dca62019e815c47b83badebb76e"),
+];
+/// The bundled `unified_bank.json` git blob id and model count, so checking for updates skips
+/// re-downloading when GitHub already matches what ships with the app.
+const MT_BUILTIN_BLOB: &str = "895838cab3a7ff64a443e1cb40c891abe3f9a4d9";
+const MT_BUILTIN_MODELS: usize = 23;
+const MT_PORTABLE_SCHEMA: &str = "absolute_dominance_v6.portable.1";
 
 /// Git blob ids of the scoring files copied into `src/attribution/dubias`, at the commit
 /// `DUBIAS_SOURCE` in `src/attribution/dubias.ts` names. Keep the two in step.
@@ -331,6 +344,157 @@ fn save_info(dir: &Path, info: &Info) -> anyhow::Result<()> {
     crate::util::write_bytes_atomic(&dir.join(INFO), serde_json::to_string(info)?.as_bytes())
 }
 
+// ---------------------------------------------------------------- ModelTrace
+
+/// The downloaded ModelTrace bank record on disk.
+#[derive(Serialize, serde::Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelTraceInfo {
+    pub repository: String,
+    pub commit: String,
+    pub committed_at: String,
+    pub downloaded_at: i64,
+    pub checked_at: i64,
+    pub bank_blob: String,
+    pub models_count: usize,
+}
+
+#[derive(Serialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelTraceOutcome {
+    pub info: ModelTraceInfo,
+    pub updated: bool,
+}
+
+fn mt_dir() -> PathBuf {
+    crate::util::agentplus_dir().join("attribution").join("modeltrace")
+}
+
+/// The downloaded ModelTrace bank metadata, or None before any download.
+pub fn modeltrace_info() -> Option<ModelTraceInfo> {
+    mt_info_in(&mt_dir())
+}
+
+fn mt_info_in(dir: &Path) -> Option<ModelTraceInfo> {
+    let info: ModelTraceInfo = serde_json::from_str(&std::fs::read_to_string(dir.join(INFO)).ok()?).ok()?;
+    dir.join(BANK_FILE).is_file().then_some(info)
+}
+
+/// The downloaded ModelTrace `unified_bank.json`, checked against its git blob id.
+pub fn modeltrace_bank() -> anyhow::Result<Vec<u8>> {
+    mt_bank_in(&mt_dir())
+}
+
+fn mt_bank_in(dir: &Path) -> anyhow::Result<Vec<u8>> {
+    let damaged = || anyhow::anyhow!(l("The downloaded ModelTrace bank is damaged; download it again", "已下载的 ModelTrace 指纹库已损坏，请重新下载"));
+    let info = mt_info_in(dir).ok_or_else(damaged)?;
+    let bytes = std::fs::read(dir.join(BANK_FILE)).map_err(|_| damaged())?;
+    if blob_id(&bytes) != info.bank_blob {
+        return Err(damaged());
+    }
+    Ok(bytes)
+}
+
+/// Downloads the newest ModelTrace bank from GitHub, unless the copy on disk (or the bundled
+/// bank, when nothing has been downloaded yet) already matches it.
+pub fn modeltrace_download(on: &dyn Fn(Progress)) -> anyhow::Result<ModelTraceOutcome> {
+    mt_download_from(&Source::github(), &mt_dir(), on)
+}
+
+/// Checks that the downloaded ModelTrace bank has the portable v6 format this build reads.
+fn check_modeltrace_bank(bytes: &[u8]) -> anyhow::Result<usize> {
+    let bad = |path: &str| anyhow::anyhow!(tr!("The ModelTrace bank is malformed ({path})", "ModelTrace 指纹库格式不对（{path}）"));
+    let v: Value = serde_json::from_slice(bytes).map_err(|_| bad("JSON"))?;
+    let models = v["models"].as_array().filter(|m| m.len() >= 2).ok_or_else(|| bad("models"))?;
+    let mut ids = std::collections::HashSet::new();
+    for (i, m) in models.iter().enumerate() {
+        let id = m["id"].as_str().filter(|s| !s.is_empty()).ok_or_else(|| bad(&format!("models[{i}].id")))?;
+        if !ids.insert(id) {
+            return Err(bad(&format!("models[{i}].id")));
+        }
+    }
+    let portable = v.get("v6_portable").and_then(Value::as_object).ok_or_else(|| bad("v6_portable"))?;
+    if portable.get("schema").and_then(Value::as_str) != Some(MT_PORTABLE_SCHEMA) {
+        anyhow::bail!("{}", l(
+            "ModelTrace's newest bank uses a format this version of AgentPlus can't read; update AgentPlus",
+            "ModelTrace 最新的指纹库格式这个版本的 AgentPlus 读不了，请更新 AgentPlus"
+        ));
+    }
+    if portable.get("M").and_then(Value::as_u64) != Some(models.len() as u64) {
+        return Err(bad("v6_portable.M"));
+    }
+    Ok(models.len())
+}
+
+fn mt_download_from(src: &Source, dir: &Path, on: &dyn Fn(Progress)) -> anyhow::Result<ModelTraceOutcome> {
+    let c = client()?;
+    on(Progress { step: "check", received: 0, total: None });
+    let head = api_json(&c, &format!("{}/repos/{MT_REPO}/commits/{MT_BRANCH}", src.api))?;
+    let commit = head["sha"].as_str().filter(|s| s.len() == 40 && s.bytes().all(|b| b.is_ascii_hexdigit())).ok_or_else(|| unexpected("commit"))?.to_string();
+    let committed_at = head["commit"]["committer"]["date"].as_str().unwrap_or_default().to_string();
+
+    let static_dir = listing(&api_json(&c, &format!("{}/repos/{MT_REPO}/contents/static?ref={commit}", src.api))?)?;
+    let changed: Vec<&str> = MT_SCORING_FILES
+        .iter()
+        .filter(|(name, blob)| static_dir.get(*name).map(|x| x.0.as_str()) != Some(*blob))
+        .map(|(name, _)| *name)
+        .collect();
+    if !changed.is_empty() {
+        anyhow::bail!("{}", tr!(
+            "ModelTrace changed its scoring code in its newest version ({}: {}), and this version of AgentPlus doesn't have the change yet. Update AgentPlus, or keep using the bank you have.",
+            "ModelTrace 在最新版本（{}）中改了评分代码（{}），这个版本的 AgentPlus 还没有跟进。请更新 AgentPlus，或继续使用已有的指纹库。",
+            &commit[..7], changed.join(", ")
+        ));
+    }
+
+    let data = listing(&api_json(&c, &format!("{}/repos/{MT_REPO}/contents/data?ref={commit}", src.api))?)?;
+    let (bank_blob, _) = data.get(BANK_FILE).cloned().ok_or_else(|| unexpected(BANK_FILE))?;
+    let now = chrono::Utc::now().timestamp_millis();
+
+    if let Some(mut old) = mt_info_in(dir).filter(|i| i.bank_blob == bank_blob) {
+        old.commit = commit;
+        old.committed_at = committed_at;
+        old.checked_at = now;
+        save_mt_info(dir, &old)?;
+        return Ok(ModelTraceOutcome { info: old, updated: false });
+    }
+    if mt_info_in(dir).is_none() && bank_blob == MT_BUILTIN_BLOB {
+        let info = ModelTraceInfo {
+            repository: MT_REPOSITORY_URL.into(),
+            commit,
+            committed_at,
+            downloaded_at: 0,
+            checked_at: now,
+            bank_blob,
+            models_count: MT_BUILTIN_MODELS,
+        };
+        return Ok(ModelTraceOutcome { info, updated: false });
+    }
+
+    let raw_url = format!("{}/{MT_REPO}/{commit}/data/{BANK_FILE}", src.raw);
+    let bank_bytes = fetch(&c, &raw_url, &bank_blob, "bank", on)?;
+    let models_count = check_modeltrace_bank(&bank_bytes)?;
+
+    let info = ModelTraceInfo {
+        repository: MT_REPOSITORY_URL.into(),
+        commit,
+        committed_at,
+        downloaded_at: now,
+        checked_at: now,
+        bank_blob,
+        models_count,
+    };
+    std::fs::create_dir_all(dir)?;
+    crate::util::write_bytes_atomic(&dir.join(BANK_FILE), &bank_bytes)?;
+    save_mt_info(dir, &info)?;
+    Ok(ModelTraceOutcome { info, updated: true })
+}
+
+fn save_mt_info(dir: &Path, info: &ModelTraceInfo) -> anyhow::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    crate::util::write_bytes_atomic(&dir.join(INFO), serde_json::to_string(info)?.as_bytes())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -531,6 +695,84 @@ mod tests {
         assert!(n > 50, "{n} models");
         assert!(detector_in(&tmp).unwrap().len() > 1 << 20);
         eprintln!("{} ({}): {n} models, built {}", out.info.commit, out.info.committed_at, out.info.bank["built_at"]);
+    }
+
+    fn mt_bank_json(ids: &[&str], schema: &str) -> Vec<u8> {
+        let models: Vec<Value> = ids
+            .iter()
+            .map(|id| json!({ "id": id, "display_name": id, "family": "gpt", "family_name": "GPT", "counts": vec![1; 355] }))
+            .collect();
+        serde_json::to_vec(&json!({
+            "models": models,
+            "v6_portable": { "schema": schema, "M": ids.len(), "present_sources": ids }
+        }))
+        .unwrap()
+    }
+
+    fn mt_repo(bank: &[u8], scoring: &[(&str, &str)], gz: bool) -> Vec<(String, Vec<u8>, bool)> {
+        let commit = serde_json::to_vec(&json!({ "sha": COMMIT, "commit": { "committer": { "date": "2026-12-25T10:00:00Z" } } })).unwrap();
+        let static_files: Vec<Value> = scoring.iter().map(|(n, s)| json!({ "name": n, "sha": s, "size": 1 })).collect();
+        let data = json!([{ "name": BANK_FILE, "sha": blob_id(bank), "size": bank.len() }]);
+        let body = |b: &[u8]| if gz { gzip(b) } else { b.to_vec() };
+        vec![
+            (format!("/api/repos/{MT_REPO}/commits/{MT_BRANCH}"), commit, false),
+            (format!("/api/repos/{MT_REPO}/contents/static?ref={COMMIT}"), serde_json::to_vec(&static_files).unwrap(), false),
+            (format!("/api/repos/{MT_REPO}/contents/data?ref={COMMIT}"), serde_json::to_vec(&data).unwrap(), false),
+            (format!("/raw/{MT_REPO}/{COMMIT}/data/{BANK_FILE}"), body(bank), gz),
+        ]
+    }
+
+    #[test]
+    fn mt_downloads_validates_and_skips_unchanged() {
+        let tmp = tempdir();
+        let bank = mt_bank_json(&["gpt-6.3-astra", "claude-opus-5-5"], MT_PORTABLE_SCHEMA);
+        let f = fake(mt_repo(&bank, MT_SCORING_FILES, true));
+        let steps = Mutex::new(Vec::new());
+        let out = mt_download_from(&source(&f), &tmp, &|p| steps.lock().unwrap().push(p.step)).unwrap();
+        assert!(out.updated);
+        assert_eq!(out.info.commit, COMMIT);
+        assert_eq!(out.info.models_count, 2);
+        assert_eq!(mt_info_in(&tmp), Some(out.info.clone()));
+        assert_eq!(mt_bank_in(&tmp).unwrap(), bank);
+        let steps = steps.into_inner().unwrap();
+        assert_eq!(steps.first(), Some(&"check"));
+        assert!(steps.contains(&"bank"));
+
+        let again = mt_download_from(&source(&f), &tmp, &|_| {}).unwrap();
+        assert!(!again.updated);
+        assert_eq!(f.downloads.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn mt_refuses_changed_scoring_or_schema_or_tampered_disk() {
+        let tmp = tempdir();
+        let bank = mt_bank_json(&["a", "b"], MT_PORTABLE_SCHEMA);
+        let mut scoring = MT_SCORING_FILES.to_vec();
+        scoring[0].1 = "1111111111111111111111111111111111111111";
+        let f = fake(mt_repo(&bank, &scoring, false));
+        let e = mt_download_from(&source(&f), &tmp, &|_| {}).unwrap_err().to_string();
+        assert!(e.contains("fingerprint-core.js") && e.contains("99c77bc"), "{e}");
+        assert!(f.downloads.lock().unwrap().is_empty());
+
+        let bad_schema = mt_bank_json(&["a", "b"], "absolute_dominance_v7.portable.1");
+        let f2 = fake(mt_repo(&bad_schema, MT_SCORING_FILES, false));
+        assert!(mt_download_from(&source(&f2), &tmp, &|_| {}).is_err());
+
+        let f3 = fake(mt_repo(&bank, MT_SCORING_FILES, false));
+        mt_download_from(&source(&f3), &tmp, &|_| {}).unwrap();
+        std::fs::write(tmp.join(BANK_FILE), b"tampered").unwrap();
+        assert!(mt_bank_in(&tmp).is_err());
+    }
+
+    /// The real thing for ModelTrace: `cargo test real_github_mt -- --ignored`.
+    #[test]
+    #[ignore]
+    fn real_github_mt() {
+        let tmp = tempdir();
+        let out = mt_download_from(&Source::github(), &tmp, &|_| {}).unwrap();
+        assert!(!out.info.commit.is_empty());
+        assert!(out.info.models_count >= 23, "{} models", out.info.models_count);
+        eprintln!("ModelTrace {} ({}): {} models, updated={}", out.info.commit, out.info.committed_at, out.info.models_count, out.updated);
     }
 
     fn tempdir() -> PathBuf {

@@ -1,13 +1,16 @@
-// The fingerprint bank shipped with the app (ModelTrace data/unified_bank.json at a pinned
-// commit, see NOTICE.md): loading, validation, and which model ids it can attribute.
+// The ModelTrace fingerprint bank (data/unified_bank.json, see NOTICE.md): bundled at a pinned
+// commit and updatable from GitHub on request. Loading, validation, and which model ids it covers.
+import { api } from "../api";
 import { AttributionError, DIMENSION, loadEngine } from "./core";
 
 /** Where the bundled bank comes from. `sha256` is of the upstream blob (LF line ends). */
 export const BANK_SOURCE = {
   repository: "https://github.com/xqy2006/ModelTrace",
-  commit: "09a0ae5009d943aa6cb5dd3c914b83b7e70826ac",
+  commit: "9dfc8ae9e6a162b5a7f27e088bf7db7e2ecca6ab",
+  committedAt: "2026-12-23T08:09:47Z",
   path: "data/unified_bank.json",
-  sha256: "77e3a4b469ffdd8de4a546cc790cf71b72caf6e3de777ccb82e2ce9d39b697f7",
+  sha256: "8d5484b9e67df606d9bf00e59525be43c03386760176a13c42d92d37f723334a",
+  blob: "895838cab3a7ff64a443e1cb40c891abe3f9a4d9",
 } as const;
 
 /** The bank format the copied core reads (`v6_portable.schema`). */
@@ -101,6 +104,56 @@ export function loadBank(): Promise<Bank> {
       throw e;
     });
   return loading;
+}
+
+/** Loaded ModelTrace bank: either downloaded from GitHub or the bundled baseline. */
+export interface ModelTraceData {
+  bank: Bank;
+  source: "builtin" | "github";
+  commit: string;
+  committedAt: string;
+  downloadedAt?: number;
+  checkedAt?: number;
+}
+
+let loadingMt: Promise<ModelTraceData> | null = null;
+
+/**
+ * Loads ModelTrace: prefers a newer bank downloaded from GitHub (via `attribution_bank.rs`),
+ * falling back to the bundled bank. Pass `fresh = true` after downloading an update.
+ */
+export function loadModelTrace(fresh = false): Promise<ModelTraceData> {
+  if (fresh || !loadingMt) {
+    loadingMt = readModelTrace().catch((e: unknown) => {
+      loadingMt = null;
+      throw e;
+    });
+  }
+  return loadingMt;
+}
+
+async function readModelTrace(): Promise<ModelTraceData> {
+  const info = await api.attributionMtBankInfo().catch(() => null);
+  const useDownloaded = !!info && (!info.committedAt || info.committedAt >= BANK_SOURCE.committedAt);
+  if (useDownloaded) {
+    const [bytes] = await Promise.all([api.attributionMtBankData(), loadEngine()]);
+    const text = new TextDecoder().decode(bytes);
+    return {
+      bank: parseBank(text),
+      source: "github",
+      commit: info.commit,
+      committedAt: info.committedAt,
+      downloadedAt: info.downloadedAt,
+      checkedAt: info.checkedAt,
+    };
+  }
+  const bank = await loadBank();
+  return {
+    bank,
+    source: "builtin",
+    commit: BANK_SOURCE.commit,
+    committedAt: BANK_SOURCE.committedAt,
+  };
 }
 
 // ---------------------------------------------------------------- which models are supported

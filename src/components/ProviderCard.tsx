@@ -1,5 +1,7 @@
 import type { MouseEvent } from "react";
 import type { Provider } from "../api";
+import { ENGINE_NAMES } from "../attribution/engines";
+import { type AttributionBadge, badgeTooltip, providerBadgeLabel } from "../attribution/status";
 import type { ViewProvider } from "../draft";
 import type { Station } from "../services";
 import { t, tn } from "../i18n";
@@ -103,9 +105,12 @@ interface Props {
   onModels: () => void;
   /** Re-measure latency (click on the latency). */
   onTest: () => void;
+  /** Latest attribution or scheduled-test status for this provider. */
+  attribution?: AttributionBadge | null;
+  onAttribution?: () => void;
 }
 
-export function ProviderCard({ p, mode, isCurrent, switching, selected, enabled, visible, latency, readonly, onSelect, onAction, onModels, onTest }: Props) {
+export function ProviderCard({ p, mode, isCurrent, switching, selected, enabled, visible, latency, readonly, onSelect, onAction, onModels, onTest, attribution, onAttribution }: Props) {
   const off = mode === "multi" && !enabled;
   let tag: { text: string; cls: string } | null = null;
   if (p.isDeleted) tag = { text: t("common.tagDeleting"), cls: "tag-del" };
@@ -153,6 +158,16 @@ export function ProviderCard({ p, mode, isCurrent, switching, selected, enabled,
         )}
         {p.isNew && <span className="tiny muted">{tn("common.modelCount", total)}</span>}
       </div>
+      {attribution && !pending && (
+        <div className="pcard-attr-wrap">
+          <button type="button" className={`pcard-attr ${attribution.tone}`} title={badgeTooltip(attribution)}
+            onClick={stop(() => onAttribution?.())}>
+            <span className="pcard-attr-dot" aria-hidden="true" />
+            <span className="ellipsis">{providerBadgeLabel(attribution)}</span>
+            {attribution.engine && <span className="pcard-attr-eng">{ENGINE_NAMES[attribution.engine]}</span>}
+          </button>
+        </div>
+      )}
       <div className="pcard-foot">
         {testUrl(p) && p.compatible && !off && !pending ? (
           <button className="lat-btn" title={t("common.retestHint")} onClick={stop(onTest)} disabled={latency === "pending"}>
