@@ -25,6 +25,8 @@ const fn p(input: f64, output: f64, cache_read: f64, cache_write: f64) -> Price 
 /// (`npm version` runs it), so keep one `("model", p(…)),` per line under its vendor's comment.
 const BUILTIN: &[(&str, Price)] = &[
     // Anthropic
+    ("claude-opus-5-6", p(4.0, 20.0, 0.2, 5.0)),
+    ("claude-sonnet-5-6", p(2.0, 10.0, 0.1, 2.5)),
     ("claude-fable-5-2", p(8.0, 40.0, 0.2, 10.0)),
     ("claude-mythos-5-2", p(8.0, 40.0, 0.2, 10.0)),
     ("claude-fable-5-1", p(10.0, 50.0, 0.25, 12.5)),
@@ -89,7 +91,7 @@ const BUILTIN: &[(&str, Price)] = &[
     ("gemini-3.7-flash", p(1.5, 7.5, 0.15, 0.0)),
     ("gemini-3.5-flash-lite", p(0.3, 2.5, 0.03, 0.0)),
     ("gemini-3.6-flash", p(1.5, 7.5, 0.15, 0.0)),
-    ("gemini-3.5-flash", p(1.5, 9.0, 0.15, 0.0)),
+    ("gemini-3.5-flash", p(1.5, 7.5, 0.15, 0.0)),
     ("gemini-3.1-flash-lite", p(0.25, 1.5, 0.025, 0.0)),
     ("gemini-3-pro", p(2.0, 12.0, 0.2, 0.0)),
     ("gemini-2.5-pro", p(1.5, 7.5, 0.15, 0.0)),
