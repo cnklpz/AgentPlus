@@ -1,6 +1,6 @@
 // Selectable provider targets for attribution tests: current agent's saved providers,
 // shared provider library entries, and other agents' configured providers.
-import type { AgentState, LibEntry } from "../api";
+import type { AgentState, LibEntry, Provider } from "../api";
 import { CATALOG, type Draft, keys } from "../draft";
 
 export type ProviderGroup = "current" | "library" | "other";
@@ -16,10 +16,14 @@ export interface AttributionProviderOption {
   baseUrl: string | null;
   models: string[];
   pending: boolean;
+  /** The agent uses one provider at a time and can be switched to this one. */
+  switchable: boolean;
   group: ProviderGroup;
 }
 
 export const providerKey = (agent: string, provider: string): string => `${agent}:${provider}`;
+
+const switchable = (a: AgentState, p: Provider): boolean => a.mode === "single" && !a.readonly && p.compatible;
 
 export interface BuildProviderOptionsInput {
   currentAgent: string;
@@ -81,6 +85,7 @@ export function buildProviderOptions(input: BuildProviderOptionsInput): BuiltPro
         baseUrl: p.baseUrl,
         models: p.models.map((m) => m.id),
         pending: isPending(curState.id, p.id, currentProvider === CATALOG && p.id === resolvedProvider),
+        switchable: switchable(curState, p),
         group: "current",
       });
     }
@@ -96,6 +101,7 @@ export function buildProviderOptions(input: BuildProviderOptionsInput): BuiltPro
         baseUrl: null,
         models: (curState.catalog ?? []).map((m) => m.id),
         pending: isPending(curState.id, resolvedProvider, currentProvider === CATALOG),
+        switchable: false,
         group: "current",
       });
     }
@@ -113,6 +119,7 @@ export function buildProviderOptions(input: BuildProviderOptionsInput): BuiltPro
       baseUrl: e.baseUrl,
       models: e.models,
       pending: false,
+      switchable: false,
       group: "library",
     });
   }
@@ -133,6 +140,7 @@ export function buildProviderOptions(input: BuildProviderOptionsInput): BuiltPro
         baseUrl: p.baseUrl,
         models: p.models.map((m) => m.id),
         pending: isPending(a.id, p.id, false),
+        switchable: switchable(a, p),
         group: "other",
       });
     }
@@ -150,6 +158,7 @@ export function buildProviderOptions(input: BuildProviderOptionsInput): BuiltPro
       baseUrl: null,
       models: [],
       pending: false,
+      switchable: false,
       group: currentAgent === "library" ? "library" : "current",
     });
   }

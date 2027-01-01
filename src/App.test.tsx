@@ -3,18 +3,20 @@ import { act, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AgentState, EnvInfo } from "./api";
+import { keys } from "./draft";
 import { setLang } from "./i18n";
+import { attributionScheduler, type LineHost } from "./attribution/scheduler";
 import App from "./App";
 
 const mock = vi.hoisted(() => ({
-  listAgents: vi.fn(), listEnvs: vi.fn(), setEnv: vi.fn(), apply: vi.fn(),
+  listAgents: vi.fn(), getAgent: vi.fn(), listEnvs: vi.fn(), setEnv: vi.fn(), apply: vi.fn(),
   page: null as ComponentProps<typeof import("./components/AgentPage").AgentPage> | null,
 }));
 
 vi.mock("./api", async (load) => {
   const original = await load<typeof import("./api")>();
   return { ...original, api: { ...original.api,
-    listAgents: mock.listAgents, listEnvs: mock.listEnvs, setEnv: mock.setEnv, apply: mock.apply,
+    listAgents: mock.listAgents, getAgent: mock.getAgent, listEnvs: mock.listEnvs, setEnv: mock.setEnv, apply: mock.apply,
     libraryList: vi.fn().mockResolvedValue([]), projectsList: vi.fn().mockResolvedValue([]),
     gatewayStatus: vi.fn().mockResolvedValue(null), preview: vi.fn().mockResolvedValue([]),
   } };
@@ -132,5 +134,55 @@ describe("environment switching", () => {
     expect(mock.setEnv).not.toHaveBeenCalled();
     await act(async () => write.resolve({ state: state("Windows config"), files: [], backupDir: null }));
     expect(host.querySelector<HTMLButtonElement>(".env-btn")!.disabled).toBe(false);
+  });
+
+  describe("failover of a scheduled test", () => {
+    const line = (provider: string) => ({ agent: "claude", provider, providerName: provider });
+    const lineHost = () => (attributionScheduler as unknown as { host: LineHost }).host;
+    const using = (currentProvider: string) => mock.getAgent.mockResolvedValue({ ...state("Windows config"), currentProvider });
+
+    it("writes the switch and keeps unrelated pending changes", async () => {
+      using("main");
+      await click('[data-testid="edit"]');
+      const lines = lineHost().open("claude");
+      expect(await lines.current()).toBe("main");
+      await act(async () => { expect(await lines.use(line("main"), line("b1"))).toBe(true); });
+      expect(mock.apply.mock.calls).toEqual([["claude", [{ op: "set_current_provider", provider: "b1" }], "windows"]]);
+      expect(host.querySelector<HTMLButtonElement>('[data-testid="apply"]')!.disabled).toBe(false);
+      expect(host.textContent).toContain("Switched to b1");
+    });
+
+    it("leaves the agent alone when it moved or the user is choosing a provider", async () => {
+      using("other");
+      const lines = lineHost().open("claude");
+      expect(await lines.use(line("main"), line("b1"))).toBe(false);
+      using("main");
+      await act(async () => mock.page!.setDraft({ [keys.cur()]: { op: "set_current_provider", provider: "b2" } }));
+      await expect(lines.use(line("main"), line("b1"))).rejects.toThrow("unapplied change");
+      expect(mock.apply).not.toHaveBeenCalled();
+    });
+
+    it("waits for no one: refused while another write runs, and Apply can't join a switch", async () => {
+      using("main");
+      const write = deferred<{ state: AgentState; files: string[]; backupDir: null }>();
+      mock.apply.mockReturnValue(write.promise);
+      const lines = lineHost().open("claude");
+      await click('[data-testid="edit"]');
+      let first!: Promise<boolean>;
+      await act(async () => { first = lines.use(line("main"), line("b1")); });
+      await expect(lines.use(line("main"), line("b2"))).rejects.toThrow("next test");
+      await click('[data-testid="apply"]');
+      expect(mock.apply).toHaveBeenCalledTimes(1);
+      await act(async () => { write.resolve({ state: state("Windows config"), files: [], backupDir: null }); await first; });
+      expect(host.querySelector<HTMLButtonElement>('[data-testid="apply"]')!.disabled).toBe(false);
+    });
+
+    it("writes nothing into an environment the test did not start in", async () => {
+      using("main");
+      const lines = lineHost().open("claude");
+      await switchEnv();
+      await expect(lines.use(line("main"), line("b1"))).rejects.toThrow("environment");
+      expect(mock.apply).not.toHaveBeenCalled();
+    });
   });
 });

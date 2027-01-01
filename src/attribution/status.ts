@@ -2,11 +2,12 @@
 // from persisted attribution history and active schedules.
 import { locale, t } from "../i18n";
 import { ENGINE_NAMES, type EngineId } from "./engines";
-import { type HistoryEntry, engineOf, outcome } from "./history";
+import { type HistoryEntry, type ResultKind, classify, engineOf } from "./history";
 import type { AttributionSchedule } from "./schedule";
 
 export type AttributionTone = "ok" | "warn" | "bad" | "idle";
-export type AttributionKind = "match" | "mismatch" | "uncertain" | "failed" | "scheduled";
+export type AttributionKind = ResultKind | "scheduled";
+const TONES: Record<ResultKind, AttributionTone> = { match: "ok", mismatch: "bad", uncertain: "warn", failed: "bad" };
 
 export interface AttributionBadge {
   tone: AttributionTone;
@@ -28,48 +29,15 @@ const pct = (p: number | null) => (p === null ? "—" : p > 0 && p < 0.0005 ? t(
 
 /** Classifies a single history entry into a compact badge. */
 export function badgeFromEntry(e: HistoryEntry, nextRunAt: number | null = null): AttributionBadge {
-  const o = outcome(e);
   const sc = e.scores;
   const top0 = sc?.top[0] ?? null;
   const ownProb = sc?.own?.probability ?? null;
   const scheduled = !!e.scheduleId || nextRunAt !== null;
 
-  let kind: AttributionKind;
-  let tone: AttributionTone;
-
-  if (o === "failed" || !sc) {
-    kind = "failed";
-    tone = "bad";
-  } else if (sc.verdict === "notModel") {
-    kind = "failed";
-    tone = "bad";
-  } else if (sc.decision) {
-    if (sc.decision.accepted && sc.decision.model === e.candidate) {
-      kind = "match";
-      tone = "ok";
-    } else if (sc.decision.accepted && sc.decision.model && sc.decision.model !== e.candidate) {
-      kind = "mismatch";
-      tone = "bad";
-    } else if (top0 && top0.model !== e.candidate && (top0.probability ?? 0) >= 0.5 && (ownProb ?? 0) < 0.25) {
-      kind = "mismatch";
-      tone = "bad";
-    } else {
-      kind = "uncertain";
-      tone = "warn";
-    }
-  } else if (top0 && top0.model === e.candidate && (ownProb === null || ownProb >= 0.5)) {
-    kind = "match";
-    tone = "ok";
-  } else if (top0 && top0.model !== e.candidate) {
-    kind = "mismatch";
-    tone = "bad";
-  } else {
-    kind = "uncertain";
-    tone = "warn";
-  }
+  const kind = classify(e, e.candidate);
 
   return {
-    tone,
+    tone: TONES[kind],
     kind,
     model: e.model,
     scheduled,

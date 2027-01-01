@@ -1,5 +1,6 @@
 // Scheduled attribution test definitions, parsing, and next-run helpers.
 import type { BatchItemState } from "./batch";
+import { FAILOVER_STATUSES, type FailoverResult, type FailoverStatus } from "./failover";
 import { ENGINE_IDS, type EngineId, type Verdict } from "./engines";
 import { type Outcome, outcome, summarize } from "./history";
 import { RUN_CHOICES, type Runs } from "./run";
@@ -44,6 +45,14 @@ export interface ScheduleLastRun {
   at: number;
   durationMs: number;
   targets: ScheduleTargetSummary[];
+  /** Set when the line in use answered as another model and failover was on. */
+  failover?: FailoverResult;
+}
+
+/** Switch the agent to a backup when its line answers as another model. */
+export interface ScheduleFailover {
+  /** Other providers of the main line's agent, in the order to try them. */
+  backups: ScheduleTarget[];
 }
 
 export interface AttributionSchedule {
@@ -52,7 +61,10 @@ export interface AttributionSchedule {
   name: string;
   enabled: boolean;
   model: string;
+  /** With `failover`: the main line only. */
   targets: ScheduleTarget[];
+  /** Missing = off. */
+  failover?: ScheduleFailover;
   mode: ScheduleMode;
   runs: Runs;
   intervalMinutes: number;
@@ -188,7 +200,19 @@ function isTargetSummary(v: unknown): v is ScheduleTargetSummary {
 }
 
 function isLastRun(v: unknown): v is ScheduleLastRun {
-  return isObj(v) && num(v.at) && num(v.durationMs) && Array.isArray(v.targets) && v.targets.every(isTargetSummary);
+  return isObj(v) && num(v.at) && num(v.durationMs) && Array.isArray(v.targets) && v.targets.every(isTargetSummary)
+    && (v.failover === undefined || isFailoverResult(v.failover));
+}
+
+function isFailoverResult(v: unknown): v is FailoverResult {
+  return isObj(v) && FAILOVER_STATUSES.includes(v.status as FailoverStatus) && str(v.from) && strOrNull(v.to) && strOrNull(v.error);
+}
+
+function isFailover(v: unknown, targets: ScheduleTarget[]): v is ScheduleFailover {
+  // Lines of another agent couldn't be switched to.
+  return isObj(v) && Array.isArray(v.backups) && v.backups.length > 0 && targets.length === 1
+    && new Set(v.backups.map((b) => (isObj(b) ? b.provider : b))).size === v.backups.length
+    && v.backups.every((b) => isTarget(b) && b.agent === targets[0].agent && b.provider !== targets[0].provider);
 }
 
 function isSchedule(v: unknown): v is AttributionSchedule {
@@ -199,6 +223,7 @@ function isSchedule(v: unknown): v is AttributionSchedule {
     && str(v.model)
     && Array.isArray(v.targets)
     && v.targets.every(isTarget)
+    && (v.failover === undefined || isFailover(v.failover, v.targets))
     && SCHEDULE_MODES.includes(v.mode as ScheduleMode)
     && RUN_CHOICES.includes(v.runs as Runs)
     && num(v.intervalMinutes)

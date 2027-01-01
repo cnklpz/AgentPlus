@@ -126,6 +126,25 @@ export function outcome(s: ResultSummary): Outcome {
   return s.valid < s.requested ? "incomplete" : "complete";
 }
 
+export type ResultKind = "match" | "mismatch" | "uncertain" | "failed";
+
+/** Whether a result says the line serves `candidate`, another model, or neither for sure. */
+export function classify(s: ResultSummary, candidate: string): ResultKind {
+  const sc = s.scores;
+  if (!sc || outcome(s) === "failed" || sc.verdict === "notModel") return "failed";
+  const top = sc.top[0] ?? null;
+  const own = sc.own?.probability ?? null;
+  if (sc.decision) {
+    const { accepted, model } = sc.decision;
+    if (accepted && model === candidate) return "match";
+    if (accepted && model) return "mismatch";
+    return top && top.model !== candidate && (top.probability ?? 0) >= 0.5 && (own ?? 0) < 0.25 ? "mismatch" : "uncertain";
+  }
+  if (!top) return "uncertain";
+  if (top.model !== candidate) return "mismatch";
+  return own === null || own >= 0.5 ? "match" : "uncertain";
+}
+
 // ---------------------------------------------------------------- reading back
 
 type Loose = Record<string, unknown>;

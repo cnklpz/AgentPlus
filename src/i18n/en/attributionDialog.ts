@@ -166,6 +166,22 @@ export default {
   scheduleBlocked: "Blocked",
   scheduleSave: "Save schedule",
 
+  // Failover
+  failover: "Switch when downgraded",
+  failoverHint: "If the line in use answers as another model, backups are tested in the order picked and the agent switches to the first one that matches. Failed or uncertain tests never switch.",
+  failoverNoLines: "No provider to switch to. Only agents that use one provider at a time can switch.",
+  failoverPrimary: "Main line",
+  failoverBackups: "Backup lines",
+  failoverPickPrimary: "Choose a main line",
+  failoverPickBackups: "Choose backup lines",
+  failoverNoBackups: "{agent} has no other provider to use as a backup.",
+  failoverFewRuns: "With Dubias alone, switching needs {n} samples.",
+  failoverMeta: "Main: {main} · Backups: {backups}",
+  failoverSwitched: "{from} answered as another model. Switched to {to}.",
+  failoverNoMatch: "{from} answered as another model, and no backup line matches. Not switched.",
+  failoverNotInUse: "{from} answered as another model, but the agent isn't using it. Not switched.",
+  failoverFailed: "{from} answered as another model, but switching failed: {err}",
+
   // Card & model-row compact status badges
   badgeScheduledPrefix: "Auto ·",
   badgeSuspect: "Looks like {model}",

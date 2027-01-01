@@ -5,14 +5,16 @@ import { api } from "../api";
 import { t } from "../i18n";
 import { errText } from "../util";
 import { loadModelTrace, matchCandidate } from "./bank";
-import { type BatchEnginePlan, type BatchTask, runBatchAttribution } from "./batch";
+import { type BatchEnginePlan, type BatchItemState, type BatchTask, runBatchAttribution } from "./batch";
 import { loadDubias, matchDubias } from "./dubias";
 import { type EngineId, modelTraceEngine } from "./engines";
+import { type FailoverResult, type LineSwitcher, lineResult, runFailover } from "./failover";
 import { historyEntry } from "./history";
 import { CancelToken } from "./run";
 import {
   type AttributionSchedule,
   SCHEDULE_VERSION,
+  type ScheduleFailover,
   type ScheduleMode,
   type ScheduleTarget,
   clampInterval,
@@ -45,13 +47,29 @@ export interface ScheduleDraftInput {
   enabled: boolean;
   model: string;
   targets: ScheduleTarget[];
+  failover?: ScheduleFailover;
   mode: ScheduleMode;
   runs: Runs;
   intervalMinutes: number;
 }
 
+/** The app's side of failover: it owns the agents' config writes and the notices. */
+export interface LineHost {
+  /** Bound to the environment active now: a switch after it changed is refused. */
+  open: (agent: string) => LineSwitcher;
+  notify: (agent: string, r: FailoverResult) => void;
+}
+
 const TICK_MS = 15_000;
 const enginesOf = (m: ScheduleMode): EngineId[] => (m === "both" ? ["modeltrace", "dubias"] : [m]);
+
+type TestSetup = Pick<AttributionSchedule, "model" | "mode" | "runs" | "targets" | "failover">;
+
+/** Whether two versions of a schedule test the same thing (name, interval and the switch aside). */
+function sameTest(a: TestSetup, b: TestSetup): boolean {
+  const key = (s: TestSetup) => JSON.stringify([s.model, s.mode, s.runs, !!s.failover, [...s.targets, ...(s.failover?.backups ?? [])].map((x) => [x.agent, x.provider])]);
+  return key(a) === key(b);
+}
 
 class AttributionScheduler {
   private snap: SchedulerSnapshot = { loaded: false, schedules: [], running: {}, error: null, historyVersion: 0 };
@@ -59,6 +77,11 @@ class AttributionScheduler {
   private tokens = new Map<string, CancelToken>();
   private timer: number | null = null;
   private started = false;
+  private host: LineHost | null = null;
+
+  setLineHost(host: LineHost | null): void {
+    this.host = host;
+  }
 
   getSnapshot = (): SchedulerSnapshot => this.snap;
 
@@ -122,6 +145,7 @@ class AttributionScheduler {
       enabled: input.enabled,
       model: input.model.trim(),
       targets: input.targets,
+      ...(input.failover ? { failover: input.failover } : {}),
       mode: input.mode,
       runs: input.runs,
       intervalMinutes,
@@ -132,6 +156,8 @@ class AttributionScheduler {
     const raw = await api.attributionScheduleSave(entry);
     const schedules = parseSchedules(raw);
     this.emit({ loaded: true, schedules, error: null });
+    // A running test of the older setup must not go on to switch the agent.
+    if (existing && ((existing.enabled && !input.enabled) || !sameTest(existing, { ...input, model: input.model.trim() }))) this.cancel(existing.id);
     return schedules;
   }
 
@@ -227,69 +253,94 @@ class AttributionScheduler {
         }
       }
 
-      const tasks: BatchTask[] = [];
       const blocked: { target: ScheduleTarget; error: string }[] = [];
-
-      if (bankErr) {
-        for (const t of s.targets) blocked.push({ target: t, error: bankErr });
-      } else {
-        for (const t of s.targets) {
-          if (token.cancelled) break;
-          try {
-            const resolved = await api.attributionTarget(t.agent, t.provider, s.model);
-            if (resolved.blocked) {
-              blocked.push({ target: t, error: resolved.blocked.message });
-            } else {
-              tasks.push({
-                key: `${t.agent}:${t.provider}`,
-                agent: t.agent,
-                provider: t.provider,
-                providerName: t.providerName,
-                model: s.model,
-                target: resolved,
-              });
+      const results: BatchItemState[] = [];
+      const testLines = async (targets: ScheduleTarget[]): Promise<BatchItemState[]> => {
+        const tasks: BatchTask[] = [];
+        if (bankErr) {
+          for (const t of targets) blocked.push({ target: t, error: bankErr });
+        } else {
+          for (const t of targets) {
+            if (token.cancelled) break;
+            try {
+              const resolved = await api.attributionTarget(t.agent, t.provider, s.model);
+              if (resolved.blocked) {
+                blocked.push({ target: t, error: resolved.blocked.message });
+              } else {
+                tasks.push({
+                  key: `${t.agent}:${t.provider}`,
+                  agent: t.agent,
+                  provider: t.provider,
+                  providerName: t.providerName,
+                  model: s.model,
+                  target: resolved,
+                });
+              }
+            } catch (e) {
+              blocked.push({ target: t, error: errText(e) });
             }
-          } catch (e) {
-            blocked.push({ target: t, error: errText(e) });
           }
         }
-      }
 
-      const results = tasks.length && !token.cancelled
-        ? await runBatchAttribution({
-            tasks,
-            plan,
-            runs: s.runs,
-            token,
-            sample: (task, c) => api.attributionSample(task.agent, task.provider, task.model, c.prompt, task.target.fp),
-            onUpdate: (items) => {
-              const completed = items.filter((x) => x.status === "done" || x.status === "error" || x.status === "cancelled").length;
-              const active = items.find((x) => x.status === "running");
-              setRun({ startedAt, completed: completed + blocked.length, total: s.targets.length, current: active?.task.providerName });
-            },
-            onFinishedEngine: (task, planItem, report) => {
-              if (report.requests === 0) return;
-              const entry = historyEntry(
-                planItem.id,
-                task.target,
-                task.providerName,
-                planItem.candidate,
-                report,
-                planItem.bank,
-                { id: s.id, name: s.name || s.model },
-              );
-              api.attributionHistoryAdd(entry)
-                .then(() => this.emit({ historyVersion: this.snap.historyVersion + 1 }))
-                .catch(() => undefined);
-            },
-            errorText: errText,
-          })
-        : [];
+        const before = results.length;
+        if (!tasks.length || token.cancelled) return [];
+        const done = await runBatchAttribution({
+          tasks,
+          plan,
+          runs: s.runs,
+          token,
+          sample: (task, c) => api.attributionSample(task.agent, task.provider, task.model, c.prompt, task.target.fp),
+          onUpdate: (items) => {
+            const completed = items.filter((x) => x.status === "done" || x.status === "error" || x.status === "cancelled").length;
+            const active = items.find((x) => x.status === "running");
+            setRun({ startedAt, completed: before + completed + blocked.length, total: Math.max(s.targets.length, before + blocked.length + items.length), current: active?.task.providerName });
+          },
+          onFinishedEngine: (task, planItem, report) => {
+            if (report.requests === 0) return;
+            const entry = historyEntry(
+              planItem.id,
+              task.target,
+              task.providerName,
+              planItem.candidate,
+              report,
+              planItem.bank,
+              { id: s.id, name: s.name || s.model },
+            );
+            api.attributionHistoryAdd(entry)
+              .then(() => this.emit({ historyVersion: this.snap.historyVersion + 1 }))
+              .catch(() => undefined);
+          },
+          errorText: errText,
+        });
+        results.push(...done);
+        return done;
+      };
+
+      let failover: FailoverResult | null = null;
+      const backups = s.failover?.backups ?? [];
+      const switcher = backups.length ? this.host?.open(s.targets[0].agent) : undefined;
+      if (switcher) {
+        const lines = [s.targets[0], ...backups];
+        failover = await runFailover({
+          lines,
+          switcher,
+          test: async (line) => lineResult((await testLines([line]))[0], candidates),
+          stopped: () => token.cancelled,
+          errorText: errText,
+        });
+        if (failover) this.host?.notify(s.targets[0].agent, failover);
+      } else {
+        await testLines(s.targets);
+      }
 
       const finishedAt = Date.now();
       const latest = this.snap.schedules.find((x) => x.id === id);
-      if (latest) {
-        const lastRun = summarizeScheduleRun(results, blocked, candidates, finishedAt - startedAt, finishedAt);
+      // Results of an older setup stay in History only.
+      if (latest && sameTest(s, latest)) {
+        const lastRun = {
+          ...summarizeScheduleRun(results, blocked, candidates, finishedAt - startedAt, finishedAt),
+          ...(failover ? { failover } : {}),
+        };
         const updated: AttributionSchedule = {
           ...latest,
           lastRunAt: finishedAt,

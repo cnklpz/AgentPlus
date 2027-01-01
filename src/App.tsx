@@ -50,6 +50,8 @@ import { ConfirmHost, ask, askCheck } from "./components/Confirm";
 import { AttributionDialog } from "./components/AttributionDialog";
 import { type HistoryEntry, parseHistory } from "./attribution/history";
 import { buildProviderOptions } from "./attribution/providers";
+import { failoverText } from "./attribution/failover";
+import type { ScheduleTarget } from "./attribution/schedule";
 import { attributionScheduler } from "./attribution/scheduler";
 import { ContextMenu, type MenuItem, editableOf, insertText, selectedIn } from "./components/ContextMenu";
 import { ProjectHead, ProjectList } from "./components/ProjectsPage";
@@ -99,7 +101,13 @@ export default function App() {
   const [diff, setDiff] = useState<DiffGroup[]>([]);
   const [diffError, setDiffError] = useState<string | null>(null);
   const [latency, setLatency] = useState<Record<string, Latency>>({});
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusyShown] = useState(false);
+  /** Writes running now; read by code that may hold an older render's `busy` (timers, after a dialog). */
+  const writes = useRef(0);
+  const setBusy = (on: boolean) => {
+    writes.current = Math.max(0, writes.current + (on ? 1 : -1));
+    setBusyShown(writes.current > 0);
+  };
   const [restarting, setRestarting] = useState<AgentId | null>(null);
   /** The agent being restarted, read by handlers that may run before a re-render. */
   const restartingRef = useRef<AgentId | null>(null);
@@ -466,6 +474,7 @@ export default function App() {
   }, [stations, latency]);
   useEffect(() => { if (prefs.autoLatency && page === "providers") testHub(false); }, [page, stations.length]);
 
+  const agentsRef = useLatest(agents);
   /** Drafts being written right now, per agent. */
   const inFlight = useRef<Record<string, Draft>>({});
   /** The drafts as they are now: a handler that awaited (a confirm dialog) holds an older `drafts`. */
@@ -686,6 +695,60 @@ export default function App() {
     return r;
   };
 
+  /** A scheduled test found `from` answering as another model: switch to `to`, as the card's button
+   *  and Apply would. False when the agent is no longer on `from`. Other pending changes stay pending. */
+  const switchLine = async (from: ScheduleTarget, to: ScheduleTarget): Promise<boolean> => {
+    const id = from.agent as AgentId;
+    const a = await api.getAgent(id);
+    if (!activeScope()) throw new Error(t("app.lineEnvChanged"));
+    if (a.currentProvider !== from.provider) return false;
+    const d = draftsRef.current[id] ?? {};
+    // Any restart: only one runs at a time, so this agent's own couldn't follow.
+    if (writes.current || restartingRef.current) throw new Error(t("app.lineBusy"));
+    // The user is choosing a provider, or removing this one: theirs to decide.
+    if (d[keys.cur()] || d[keys.deleteProvider(to.provider)]) throw new Error(t("app.linePending"));
+    const op: Op = { op: "set_current_provider", provider: to.provider };
+    const sent: Draft = { [keys.cur()]: op };
+    const ops = d[keys.setting("fixed_id")] ? [op] : opsToWrite(a, sent);
+    setBusy(true);
+    try {
+      const r = await writeAgent(a, sent, ops, false);
+      flash(t("app.nameMsg", { name: a.name, msg: failoverText({ status: "switched", from: from.providerName, to: to.providerName, error: null }) }), false, 8000);
+      // Not awaited: the switch is done, and the restart reports for itself.
+      if (shouldAutoRestart(r.state, ops)) void restartAgent(r.state);
+      return true;
+    } finally {
+      setBusy(false);
+    }
+  };
+  const lineRef = useLatest({ switchLine, activeScope });
+  useEffect(() => {
+    attributionScheduler.setLineHost({
+      open: (agent) => {
+        // The environment the test starts in: its providers are the ones tested.
+        const inScope = lineRef.current.activeScope;
+        const guard = () => { if (!inScope()) throw new Error(t("app.lineEnvChanged")); };
+        return {
+          current: async () => {
+            guard();
+            return (await api.getAgent(agent as AgentId)).currentProvider;
+          },
+          use: async (from, to) => {
+            guard();
+            return lineRef.current.switchLine(from, to);
+          },
+        };
+      },
+      // A switch has its own notice, given before the restart's.
+      notify: (agent, r) => {
+        if (r.status !== "noMatch" && r.status !== "failed") return;
+        const name = agentsRef.current.find((a) => a.id === agent)?.name ?? agent;
+        flash(t("app.nameMsg", { name, msg: failoverText(r) }), true, 10_000);
+      },
+    });
+    return () => attributionScheduler.setLineHost(null);
+  }, []);
+
   /** Notice after writing several agents: all of them, or which ones were written before `err`. */
   const reportBatch = (done: string[], err: string | null = null) => {
     if (err !== null) flash(done.length ? t("app.wrotePartial", { names: joinList(done), err }) : err, true, 8000);
@@ -693,7 +756,7 @@ export default function App() {
   };
 
   const apply = async () => {
-    if (!st || !activeScope() || busy) return;
+    if (!st || !activeScope() || writes.current) return;
     setBusy(true);
     const sentOps = opsToWrite(st, draft);
     try {
@@ -711,7 +774,7 @@ export default function App() {
 
   /** Applies the given agents' pending changes one by one; true when all succeeded. */
   const applyAgents = async (ids: AgentId[], autoRestart = true): Promise<boolean> => {
-    if (!activeScope() || busy) return false;
+    if (!activeScope() || writes.current) return false;
     setBusy(true);
     const done: string[] = [];
     try {

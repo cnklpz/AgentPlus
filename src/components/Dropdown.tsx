@@ -1,5 +1,6 @@
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { useFloatingMenu, useListNav, usePopover } from "../hooks";
+import { t } from "../i18n";
 import { scrub } from "../privacy";
 import { Icon } from "./icons";
 
@@ -81,6 +82,84 @@ export function Dropdown({ value, options, onChange, disabled, label, maxHeight 
               {o.value === value && <Icon.check size={13} sw={2.6} />}
             </button>,
           ])}
+        </div>
+      )}
+    </div>
+  );
+}
+
+interface MultiProps extends Omit<Props, "value" | "onChange"> {
+  /** The chosen values, in the order they were picked. */
+  values: string[];
+  onChange: (v: string[]) => void;
+  /** Shown on the button while nothing is chosen. */
+  placeholder: string;
+}
+
+/** A Dropdown for several values: it stays open while picking and numbers the chosen ones. */
+export function MultiDropdown({ values, options, onChange, disabled, label, placeholder, maxHeight = 280 }: MultiProps) {
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  const nav = useListNav(options.length);
+  useEffect(() => { if (open) nav.setHi(0); }, [open]);
+  usePopover(open, () => setOpen(false), [root], { scroll: true, resize: true });
+  const float = useFloatingMenu(root, nav.list, open, options.length * 44 + 12, { maxHeight });
+
+  const toggle = (v: string) => onChange(values.includes(v) ? values.filter((x) => x !== v) : [...values, v]);
+  const id = useId();
+  // An option can leave the list when it is unticked (a provider that is gone).
+  const hi = Math.min(nav.hi, options.length - 1);
+  const names = values.map((v) => options.find((o) => o.value === v)?.label ?? v);
+
+  return (
+    <div className="dd" ref={root}>
+      <button
+        type="button"
+        className={`dd-btn${open ? " open" : ""}`}
+        disabled={disabled}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-controls={open ? id : undefined}
+        aria-activedescendant={open && hi >= 0 ? `${id}-${hi}` : undefined}
+        aria-label={[label, names.join(t("common.listSep")) || placeholder].filter(Boolean).join(" ")}
+        onClick={() => setOpen((o) => !o)}
+        onKeyDown={(e) => {
+          if (!open && (e.key === "ArrowDown" || e.key === "Enter" || e.key === " ")) { e.preventDefault(); setOpen(true); return; }
+          if (open && e.key === "Tab") { setOpen(false); return; }
+          if (!open || nav.onKey(e)) return;
+          if (e.key === "Enter" || e.key === " ") { e.preventDefault(); const o = options[hi]; if (o) toggle(o.value); }
+        }}
+      >
+        <span className="dd-cur minw0"><span className={`ellipsis${names.length ? "" : " muted"}`}>{names.length ? names.join(t("common.listSep")) : placeholder}</span></span>
+        <Icon.chevron />
+      </button>
+      {open && float && (
+        <div ref={nav.list} className={`dd-menu dd-float${float.up ? " up" : ""}`} id={id} role="listbox" aria-multiselectable="true" aria-label={label} style={float.style}>
+          {options.map((o, i) => {
+            const at = values.indexOf(o.value);
+            return (
+              <button
+                key={o.value}
+                type="button"
+                id={`${id}-${i}`}
+                role="option"
+                tabIndex={-1}
+                aria-selected={at >= 0}
+                className={`dd-item${i === hi ? " hi" : ""}${at >= 0 ? " sel" : ""}`}
+                onMouseEnter={() => nav.setHi(i)}
+                // The focus stays on the button, which handles the keys.
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => toggle(o.value)}
+              >
+                {o.icon}
+                <span className="grow minw0">
+                  <span className="block ellipsis">{o.label}</span>
+                  {o.hint && <span className="block tiny muted ellipsis">{scrub(o.hint)}</span>}
+                </span>
+                <span className="dd-order" aria-hidden="true">{at >= 0 ? at + 1 : ""}</span>
+              </button>
+            );
+          })}
         </div>
       )}
     </div>

@@ -168,6 +168,22 @@ const zh: typeof en = {
   scheduleBlocked: "不可用",
   scheduleSave: "保存任务",
 
+  // 降智自动切换
+  failover: "降智自动切换",
+  failoverHint: "使用中的线路检测为其他模型时，按勾选顺序检测备用线路，切换到第一条一致的。检测失败或未归因时不切换。",
+  failoverNoLines: "没有可切换的供应商。只有同一时间使用一个供应商的 Agent 支持切换。",
+  failoverPrimary: "主线路",
+  failoverBackups: "备用线路",
+  failoverPickPrimary: "选择主线路",
+  failoverPickBackups: "选择备用线路",
+  failoverNoBackups: "{agent} 没有其他供应商可作备用。",
+  failoverFewRuns: "只用 Dubias 时，自动切换需要 {n} 次采样。",
+  failoverMeta: "主线路：{main} · 备用：{backups}",
+  failoverSwitched: "「{from}」模型检测不一致，已切换到「{to}」。",
+  failoverNoMatch: "「{from}」模型检测不一致，备用线路均未检测为一致，未切换。",
+  failoverNotInUse: "「{from}」模型检测不一致，但 Agent 当前没有使用它，未切换。",
+  failoverFailed: "「{from}」模型检测不一致，切换失败：{err}",
+
   // Card & model-row compact status badges
   badgeScheduledPrefix: "定时 ·",
   badgeSuspect: "疑似 {model}",

@@ -4,6 +4,7 @@ import { BANK_SOURCE, type Match, type ModelTraceData, loadModelTrace, matchCand
 import { type BatchEnginePlan, type BatchItemState, type BatchTask, runBatchAttribution } from "../attribution/batch";
 import { AttributionError } from "../attribution/core";
 import { DUBIAS_SOURCE, type DubiasData, loadDubias, matchDubias } from "../attribution/dubias";
+import { DUBIAS_MIN_RUNS, failoverText } from "../attribution/failover";
 import { ENGINE_NAMES, type EngineId, modelTraceEngine } from "../attribution/engines";
 import { type HistoryEntry, type ResultSummary, engineOf, historyEntry, outcome, parseHistory, summarize } from "../attribution/history";
 import { type AttributionProviderOption, collectModelSuggestions, providerKey } from "../attribution/providers";
@@ -15,6 +16,7 @@ import {
   MIN_INTERVAL_MIN,
   SCHEDULE_MODES,
   type ScheduleMode,
+  type ScheduleTarget,
   clampInterval,
 } from "../attribution/schedule";
 import { attributionScheduler } from "../attribution/scheduler";
@@ -26,7 +28,8 @@ import { scrub } from "../privacy";
 import { errText } from "../util";
 import { ComboBox } from "./ComboBox";
 import { ask } from "./Confirm";
-import { Seg, Switch } from "./controls";
+import { Seg, Switch, ToggleRow } from "./controls";
+import { type DropdownOption, Dropdown, MultiDropdown } from "./Dropdown";
 import { Icon } from "./icons";
 import { Modal } from "./Modal";
 
@@ -159,6 +162,7 @@ export function AttributionDialog({
       baseUrl: null,
       models: initialModel ? [initialModel] : [],
       pending: pending(provider),
+      switchable: false,
       group: "current",
     }];
   }, [providerOptions, agent, provider, names, initialModel, pending]);
@@ -809,7 +813,13 @@ function BatchResultsView({ items, used, ranAs, logs, expanded, onToggleExpand }
 
 // ---------------------------------------------------------------- scheduled tests tab
 
-function ScheduleView({ options, modelSuggestions, initialModel, initialSelectedKeys, initialMode, initialRuns }: {
+/** The form's choice of a main line: backups belong to the same agent and don't repeat it. */
+export function pickPrimary(options: readonly AttributionProviderOption[], primary: string, backups: readonly string[]): string[] {
+  const agentOf = (k: string) => options.find((o) => o.key === k)?.agent ?? k.split(":")[0];
+  return backups.filter((k) => k !== primary && agentOf(k) === agentOf(primary));
+}
+
+export function ScheduleView({ options, modelSuggestions, initialModel, initialSelectedKeys, initialMode, initialRuns }: {
   options: AttributionProviderOption[];
   modelSuggestions: string[];
   initialModel: string;
@@ -826,14 +836,59 @@ function ScheduleView({ options, modelSuggestions, initialModel, initialSelected
   const [runs, setRuns] = useState<Runs>(initialRuns);
   const [intervalMin, setIntervalMin] = useState(60);
   const [enabled, setEnabled] = useState(true);
+  const [failover, setFailover] = useState(false);
+  const [primary, setPrimary] = useState("");
+  const [backups, setBackups] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+
+  // A line saved earlier stays listed by name, also when its provider is gone.
+  const edited = snap.schedules.find((s) => s.id === editing);
+  const savedTargets = edited ? [...edited.targets, ...(edited.failover?.backups ?? [])] : [];
+  const targetOf = (k: string): ScheduleTarget | null => {
+    const opt = options.find((o) => o.key === k);
+    if (opt) return { agent: opt.agent, provider: opt.provider, providerName: opt.name };
+    const saved = savedTargets.find((x) => providerKey(x.agent, x.provider) === k);
+    if (saved) return { ...saved };
+    const [a, ...rest] = k.split(":");
+    const p = rest.join(":");
+    return a && p ? { agent: a, provider: p, providerName: p } : null;
+  };
+  const switchable = options.filter((o) => o.switchable);
+  const lineOptions = (chosen: string[], from: AttributionProviderOption[], grouped: boolean): DropdownOption[] => [
+    // Gone providers first, under their own agent's heading.
+    ...chosen.filter((k) => k && !from.some((o) => o.key === k)).map((k) => {
+      const target = targetOf(k);
+      const agentName = options.find((o) => o.agent === target?.agent)?.agentName ?? target?.agent;
+      return { value: k, label: target?.providerName ?? k, group: grouped ? agentName : undefined };
+    }),
+    ...from.map((o) => ({ value: o.key, label: o.name, hint: o.baseUrl ?? undefined, group: grouped ? o.agentName : undefined })),
+  ];
+  const primaryAgent = targetOf(primary)?.agent;
+  const backupChoices = switchable.filter((o) => o.agent === primaryAgent && o.key !== primary);
+
+  const choosePrimary = (k: string) => {
+    setPrimary(k);
+    setBackups(pickPrimary(options, k, backups));
+  };
+  const toggleFailover = (on: boolean) => {
+    setFailover(on);
+    if (!on || primary) return;
+    // Start from the providers already ticked.
+    const ticked = selectedKeys.filter((k) => switchable.some((o) => o.key === k));
+    const first = ticked[0] ?? switchable[0]?.key ?? "";
+    setPrimary(first);
+    setBackups(pickPrimary(options, first, ticked));
+  };
 
   const startNew = () => {
     setEditing("new");
     setName("");
     setModel(initialModel);
     setSelectedKeys(initialSelectedKeys);
+    setFailover(false);
+    setPrimary("");
+    setBackups([]);
     setMode(initialMode);
     setRuns(initialRuns);
     setIntervalMin(60);
@@ -846,6 +901,9 @@ function ScheduleView({ options, modelSuggestions, initialModel, initialSelected
     setName(s.name);
     setModel(s.model);
     setSelectedKeys(s.targets.map((x) => providerKey(x.agent, x.provider)));
+    setFailover(!!s.failover);
+    setPrimary(s.failover ? providerKey(s.targets[0].agent, s.targets[0].provider) : "");
+    setBackups((s.failover?.backups ?? []).map((x) => providerKey(x.agent, x.provider)));
     setMode(s.mode);
     setRuns(s.runs);
     setIntervalMin(s.intervalMinutes);
@@ -855,26 +913,20 @@ function ScheduleView({ options, modelSuggestions, initialModel, initialSelected
 
   const save = async () => {
     const trimmedModel = model.trim();
-    const targets = selectedKeys
-      .map((k) => {
-        const opt = options.find((o) => o.key === k);
-        if (opt) return { agent: opt.agent, provider: opt.provider, providerName: opt.name };
-        const [a, ...rest] = k.split(":");
-        const p = rest.join(":");
-        return a && p ? { agent: a, provider: p, providerName: p } : null;
-      })
-      .filter((x): x is { agent: string; provider: string; providerName: string } => !!x);
+    const toTargets = (ks: string[]) => ks.map(targetOf).filter((x): x is ScheduleTarget => !!x);
+    const targets = toTargets(failover ? [primary] : selectedKeys);
     if (!trimmedModel || !targets.length) return;
     setSaving(true);
     setErr(null);
     try {
-      const autoName = name.trim() || `${trimmedModel} · ${tn("attributionDialog.scheduleProvidersCount", targets.length)}`;
+      const autoName = name.trim() || `${trimmedModel} · ${failover ? targets[0].providerName : tn("attributionDialog.scheduleProvidersCount", targets.length)}`;
       await attributionScheduler.save({
         id: editing && editing !== "new" ? editing : undefined,
         name: autoName,
         enabled,
         model: trimmedModel,
         targets,
+        failover: failover ? { backups: toTargets(backups) } : undefined,
         mode,
         runs,
         intervalMinutes: clampInterval(intervalMin),
@@ -898,7 +950,9 @@ function ScheduleView({ options, modelSuggestions, initialModel, initialSelected
     }
   };
 
-  const canSave = !!model.trim() && selectedKeys.length > 0 && !saving;
+  // Dubias alone can't tell with fewer samples, so failover would never act.
+  const tooFewRuns = failover && mode === "dubias" && runs < DUBIAS_MIN_RUNS;
+  const canSave = !!model.trim() && !tooFewRuns && (failover ? !!primary && backups.length > 0 : selectedKeys.length > 0) && !saving;
 
   return (
     <div className="stack8">
@@ -931,7 +985,30 @@ function ScheduleView({ options, modelSuggestions, initialModel, initialSelected
             <ComboBox value={model} options={modelSuggestions} onChange={setModel} placeholder={t("attributionDialog.modelPlaceholder")} label={t("attributionDialog.requestModel")} />
           </div>
 
-          <ProviderPicker options={options} selectedKeys={selectedKeys} onChange={setSelectedKeys} />
+          <ToggleRow title={t("attributionDialog.failover")} on={failover} onChange={toggleFailover}
+            disabled={!failover && !switchable.length} keepHint={!switchable.length}
+            hint={t(switchable.length ? "attributionDialog.failoverHint" : "attributionDialog.failoverNoLines")} />
+
+          {failover ? (
+            <>
+              <div className="attr-model-row">
+                <span className="small">{t("attributionDialog.failoverPrimary")}</span>
+                <Dropdown value={primary} label={t("attributionDialog.failoverPrimary")} onChange={choosePrimary}
+                  options={primary ? lineOptions([primary], switchable, true) : [{ value: "", label: t("attributionDialog.failoverPickPrimary") }, ...lineOptions([], switchable, true)]} />
+              </div>
+              <div className="attr-model-row">
+                <span className="small">{t("attributionDialog.failoverBackups")}</span>
+                {backupChoices.length || backups.length ? (
+                  <MultiDropdown values={backups} label={t("attributionDialog.failoverBackups")} onChange={setBackups}
+                    placeholder={t("attributionDialog.failoverPickBackups")} options={lineOptions(backups, backupChoices, false)} />
+                ) : (
+                  <span className="tiny muted">{t("attributionDialog.failoverNoBackups", { agent: switchable.find((o) => o.agent === primaryAgent)?.agentName ?? primaryAgent ?? "" })}</span>
+                )}
+              </div>
+            </>
+          ) : (
+            <ProviderPicker options={options} selectedKeys={selectedKeys} onChange={setSelectedKeys} />
+          )}
 
           <div className="attr-runs">
             <span className="small">{t("attributionDialog.bank")}</span>
@@ -941,6 +1018,8 @@ function ScheduleView({ options, modelSuggestions, initialModel, initialSelected
             <Seg className="sm" value={runs} label={t("attributionDialog.samples")} onChange={setRuns}
               options={RUN_CHOICES.map((n) => ({ value: n, label: String(n) }))} />
           </div>
+
+          {tooFewRuns && <div className="tiny warn-text">{t("attributionDialog.failoverFewRuns", { n: DUBIAS_MIN_RUNS })}</div>}
 
           <div className="attr-runs">
             <span className="small">{t("attributionDialog.scheduleInterval")}</span>
@@ -1002,7 +1081,11 @@ function ScheduleView({ options, modelSuggestions, initialModel, initialSelected
                 </div>
 
                 <div className="tiny muted attr-sched-meta">
-                  <span>{tn("attributionDialog.scheduleProvidersCount", s.targets.length)} ({s.targets.map((x) => x.providerName).join(t("common.listSep"))})</span>
+                  {s.failover ? (
+                    <span>{t("attributionDialog.failoverMeta", { main: s.targets[0].providerName, backups: s.failover.backups.map((x) => x.providerName).join(t("common.listSep")) })}</span>
+                  ) : (
+                    <span>{tn("attributionDialog.scheduleProvidersCount", s.targets.length)} ({s.targets.map((x) => x.providerName).join(t("common.listSep"))})</span>
+                  )}
                   <span>· {tn("attributionDialog.scheduleSamplesCount", s.runs)}</span>
                   <span>· {formatInterval(s.intervalMinutes)}</span>
                 </div>
@@ -1036,6 +1119,9 @@ function ScheduleView({ options, modelSuggestions, initialModel, initialSelected
                         {tr.error && <span className="warn-text ellipsis">{scrub(tr.error)}</span>}
                       </div>
                     ))}
+                    {s.lastRun.failover && (
+                      <div className={`tiny ${s.lastRun.failover.status === "switched" ? "ok-text" : "warn-text"}`}>{scrub(failoverText(s.lastRun.failover))}</div>
+                    )}
                   </div>
                 )}
               </div>
