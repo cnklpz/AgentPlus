@@ -126,7 +126,18 @@ export function outcome(s: ResultSummary): Outcome {
   return s.valid < s.requested ? "incomplete" : "complete";
 }
 
-export type ResultKind = "match" | "mismatch" | "uncertain" | "failed";
+export const RESULT_KINDS = ["match", "mismatch", "uncertain", "failed"] as const;
+export type ResultKind = (typeof RESULT_KINDS)[number];
+
+/** Several banks' results as one. Banks that contradict each other prove nothing either way. */
+export function combineKinds(kinds: readonly ResultKind[]): ResultKind {
+  const match = kinds.includes("match");
+  const mismatch = kinds.includes("mismatch");
+  if (match && mismatch) return "uncertain";
+  if (mismatch) return "mismatch";
+  if (match) return "match";
+  return kinds.includes("uncertain") ? "uncertain" : "failed";
+}
 
 /** Whether a result says the line serves `candidate`, another model, or neither for sure. */
 export function classify(s: ResultSummary, candidate: string): ResultKind {

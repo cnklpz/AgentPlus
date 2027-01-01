@@ -2,7 +2,7 @@
 import type { BatchItemState } from "./batch";
 import { FAILOVER_STATUSES, type FailoverResult, type FailoverStatus } from "./failover";
 import { ENGINE_IDS, type EngineId, type Verdict } from "./engines";
-import { type Outcome, outcome, summarize } from "./history";
+import { type Outcome, RESULT_KINDS, type ResultKind, classify, outcome, summarize } from "./history";
 import { RUN_CHOICES, type Runs } from "./run";
 
 export const SCHEDULE_VERSION = 1;
@@ -22,6 +22,8 @@ export interface ScheduleTarget {
 export interface ScheduleEngineSummary {
   engine: EngineId;
   outcome: Outcome;
+  /** Missing in runs saved before it was kept. */
+  kind?: ResultKind;
   ownProbability: number | null;
   ownRank: number | null;
   bestModel: string | null;
@@ -128,6 +130,7 @@ export function summarizeScheduleRun(
       results.push({
         engine: id,
         outcome: outcome(sum),
+        kind: classify(sum, candidate),
         ownProbability: sum.scores?.own?.probability ?? null,
         ownRank: sum.scores?.own?.rank ?? null,
         bestModel: best?.displayName ?? null,
@@ -178,6 +181,7 @@ function isEngineSummary(v: unknown): v is ScheduleEngineSummary {
   return isObj(v)
     && ENGINE_IDS.includes(v.engine as EngineId)
     && OUTCOMES.includes(v.outcome as Outcome)
+    && (v.kind === undefined || RESULT_KINDS.includes(v.kind as ResultKind))
     && numOrNull(v.ownProbability)
     && numOrNull(v.ownRank)
     && strOrNull(v.bestModel)

@@ -6,7 +6,7 @@ import { AttributionError } from "../attribution/core";
 import { DUBIAS_SOURCE, type DubiasData, loadDubias, matchDubias } from "../attribution/dubias";
 import { DUBIAS_MIN_RUNS, failoverText } from "../attribution/failover";
 import { ENGINE_NAMES, type EngineId, modelTraceEngine } from "../attribution/engines";
-import { type HistoryEntry, type ResultSummary, engineOf, historyEntry, outcome, parseHistory, summarize } from "../attribution/history";
+import { type HistoryEntry, type ResultSummary, combineKinds, engineOf, historyEntry, outcome, parseHistory, summarize } from "../attribution/history";
 import { type AttributionProviderOption, collectModelSuggestions, providerKey } from "../attribution/providers";
 import { CancelToken, RUN_CHOICES, type Runs, type SampleRow } from "../attribution/run";
 import {
@@ -17,6 +17,7 @@ import {
   SCHEDULE_MODES,
   type ScheduleMode,
   type ScheduleTarget,
+  type ScheduleTargetSummary,
   clampInterval,
 } from "../attribution/schedule";
 import { attributionScheduler } from "../attribution/scheduler";
@@ -819,32 +820,40 @@ export function pickPrimary(options: readonly AttributionProviderOption[], prima
   return backups.filter((k) => k !== primary && agentOf(k) === agentOf(primary));
 }
 
-export function ScheduleView({ options, modelSuggestions, initialModel, initialSelectedKeys, initialMode, initialRuns }: {
+interface ScheduleFormDefaults {
+  model: string;
+  selectedKeys: string[];
+  mode: Mode;
+  runs: Runs;
+}
+
+const CUSTOM_INTERVAL = "custom";
+
+/** Adds a scheduled test, or edits `schedule`, in a dialog over the list. */
+function ScheduleEditor({ schedule, options, modelSuggestions, defaults, onClose }: {
+  schedule: AttributionSchedule | null;
   options: AttributionProviderOption[];
   modelSuggestions: string[];
-  initialModel: string;
-  initialSelectedKeys: string[];
-  initialMode: Mode;
-  initialRuns: Runs;
+  defaults: ScheduleFormDefaults;
+  onClose: () => void;
 }) {
-  const snap = useSyncExternalStore(attributionScheduler.subscribe, attributionScheduler.getSnapshot);
-  const [editing, setEditing] = useState<string | "new" | null>(null);
-  const [name, setName] = useState("");
-  const [model, setModel] = useState(initialModel);
-  const [selectedKeys, setSelectedKeys] = useState<string[]>(initialSelectedKeys);
-  const [mode, setMode] = useState<Mode>(initialMode);
-  const [runs, setRuns] = useState<Runs>(initialRuns);
-  const [intervalMin, setIntervalMin] = useState(60);
-  const [enabled, setEnabled] = useState(true);
-  const [failover, setFailover] = useState(false);
-  const [primary, setPrimary] = useState("");
-  const [backups, setBackups] = useState<string[]>([]);
+  const keysOf = (l: ScheduleTarget[]) => l.map((x) => providerKey(x.agent, x.provider));
+  const [name, setName] = useState(schedule?.name ?? "");
+  const [model, setModel] = useState(schedule?.model ?? defaults.model);
+  const [selectedKeys, setSelectedKeys] = useState<string[]>(() => (schedule ? keysOf(schedule.targets) : defaults.selectedKeys));
+  const [mode, setMode] = useState<Mode>(schedule?.mode ?? defaults.mode);
+  const [runs, setRuns] = useState<Runs>(schedule?.runs ?? defaults.runs);
+  const [interval, setIntervalText] = useState(String(schedule?.intervalMinutes ?? 60));
+  const [custom, setCustom] = useState(() => !INTERVAL_PRESETS.some((m) => m === (schedule?.intervalMinutes ?? 60)));
+  const [enabled, setEnabled] = useState(schedule?.enabled ?? true);
+  const [failover, setFailover] = useState(!!schedule?.failover);
+  const [primary, setPrimary] = useState(() => (schedule?.failover ? keysOf(schedule.targets)[0] : ""));
+  const [backups, setBackups] = useState<string[]>(() => keysOf(schedule?.failover?.backups ?? []));
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
   // A line saved earlier stays listed by name, also when its provider is gone.
-  const edited = snap.schedules.find((s) => s.id === editing);
-  const savedTargets = edited ? [...edited.targets, ...(edited.failover?.backups ?? [])] : [];
+  const savedTargets = schedule ? [...schedule.targets, ...(schedule.failover?.backups ?? [])] : [];
   const targetOf = (k: string): ScheduleTarget | null => {
     const opt = options.find((o) => o.key === k);
     if (opt) return { agent: opt.agent, provider: opt.provider, providerName: opt.name };
@@ -881,36 +890,6 @@ export function ScheduleView({ options, modelSuggestions, initialModel, initialS
     setBackups(pickPrimary(options, first, ticked));
   };
 
-  const startNew = () => {
-    setEditing("new");
-    setName("");
-    setModel(initialModel);
-    setSelectedKeys(initialSelectedKeys);
-    setFailover(false);
-    setPrimary("");
-    setBackups([]);
-    setMode(initialMode);
-    setRuns(initialRuns);
-    setIntervalMin(60);
-    setEnabled(true);
-    setErr(null);
-  };
-
-  const startEdit = (s: AttributionSchedule) => {
-    setEditing(s.id);
-    setName(s.name);
-    setModel(s.model);
-    setSelectedKeys(s.targets.map((x) => providerKey(x.agent, x.provider)));
-    setFailover(!!s.failover);
-    setPrimary(s.failover ? providerKey(s.targets[0].agent, s.targets[0].provider) : "");
-    setBackups((s.failover?.backups ?? []).map((x) => providerKey(x.agent, x.provider)));
-    setMode(s.mode);
-    setRuns(s.runs);
-    setIntervalMin(s.intervalMinutes);
-    setEnabled(s.enabled);
-    setErr(null);
-  };
-
   const save = async () => {
     const trimmedModel = model.trim();
     const toTargets = (ks: string[]) => ks.map(targetOf).filter((x): x is ScheduleTarget => !!x);
@@ -919,25 +898,197 @@ export function ScheduleView({ options, modelSuggestions, initialModel, initialS
     setSaving(true);
     setErr(null);
     try {
-      const autoName = name.trim() || `${trimmedModel} · ${failover ? targets[0].providerName : tn("attributionDialog.scheduleProvidersCount", targets.length)}`;
       await attributionScheduler.save({
-        id: editing && editing !== "new" ? editing : undefined,
-        name: autoName,
+        id: schedule?.id,
+        name: name.trim() || `${trimmedModel} · ${failover ? targets[0].providerName : tn("attributionDialog.scheduleProvidersCount", targets.length)}`,
         enabled,
         model: trimmedModel,
         targets,
         failover: failover ? { backups: toTargets(backups) } : undefined,
         mode,
         runs,
-        intervalMinutes: clampInterval(intervalMin),
+        intervalMinutes: clampInterval(minutes),
       });
-      setEditing(null);
+      onClose();
     } catch (e) {
       setErr(errText(e));
-    } finally {
       setSaving(false);
     }
   };
+
+  // Dubias alone can't tell with fewer samples, so failover would never act.
+  const tooFewRuns = failover && mode === "dubias" && runs < DUBIAS_MIN_RUNS;
+  const minutes = Number(interval);
+  const badInterval = !(minutes >= MIN_INTERVAL_MIN && minutes <= MAX_INTERVAL_MIN);
+  const canSave = !!model.trim() && !badInterval && !tooFewRuns && (failover ? !!primary && backups.length > 0 : selectedKeys.length > 0) && !saving;
+
+  const title = t(schedule ? "attributionDialog.scheduleEdit" : "attributionDialog.scheduleNew");
+  return (
+    <Modal label={title} title={title} className="attr-sched-modal" backdropClose={false} busy={saving} onClose={onClose} foot={<>
+      <Switch on={enabled} onChange={setEnabled} label={t("attributionDialog.scheduleEnabled")} />
+      <span className="small muted">{t(enabled ? "attributionDialog.scheduleEnabled" : "attributionDialog.schedulePaused")}</span>
+      <span className="grow" />
+      <button type="button" className="btn" disabled={saving} onClick={onClose}>{t("common.cancel")}</button>
+      <button type="button" className="btn primary" disabled={!canSave} onClick={() => { save(); }}>{t("attributionDialog.scheduleSave")}</button>
+    </>}>
+      {err && <div className="ptest-res bad"><span>{scrub(err)}</span></div>}
+
+      <div className="attr-form">
+        <span>{t("attributionDialog.scheduleName")}</span>
+        <input className="input" value={name} aria-label={t("attributionDialog.scheduleName")} onChange={(e) => setName(e.target.value)} placeholder={t("attributionDialog.scheduleNamePlaceholder")} />
+        <span>{t("attributionDialog.requestModel")}</span>
+        <ComboBox value={model} options={modelSuggestions} onChange={setModel} placeholder={t("attributionDialog.modelPlaceholder")} label={t("attributionDialog.requestModel")} />
+      </div>
+
+      <div className={`attr-failover${failover ? " on" : ""}`}>
+        <ToggleRow title={t("attributionDialog.failover")} on={failover} onChange={toggleFailover}
+          disabled={!failover && !switchable.length} keepHint={!switchable.length}
+          hint={t(switchable.length ? "attributionDialog.failoverHint" : "attributionDialog.failoverNoLines")} />
+        {failover && (
+          <div className="attr-form">
+            <span>{t("attributionDialog.failoverPrimary")}</span>
+            <Dropdown value={primary} label={t("attributionDialog.failoverPrimary")} onChange={choosePrimary}
+              options={primary ? lineOptions([primary], switchable, true) : [{ value: "", label: t("attributionDialog.failoverPickPrimary") }, ...lineOptions([], switchable, true)]} />
+            <span>{t("attributionDialog.failoverBackups")}</span>
+            {backupChoices.length || backups.length ? (
+              <MultiDropdown values={backups} label={t("attributionDialog.failoverBackups")} onChange={setBackups}
+                placeholder={t("attributionDialog.failoverPickBackups")} options={lineOptions(backups, backupChoices, false)} />
+            ) : (
+              <span className="tiny muted">{t("attributionDialog.failoverNoBackups", { agent: switchable.find((o) => o.agent === primaryAgent)?.agentName ?? primaryAgent ?? "" })}</span>
+            )}
+          </div>
+        )}
+      </div>
+
+      {!failover && <ProviderPicker options={options} selectedKeys={selectedKeys} onChange={setSelectedKeys} />}
+
+      <div className="attr-form">
+        <span>{t("attributionDialog.bank")}</span>
+        <Seg className="sm" value={mode} label={t("attributionDialog.bank")} onChange={setMode}
+          options={MODES.map((m) => ({ value: m, label: m === "both" ? t("attributionDialog.modeBoth") : ENGINE_NAMES[m] }))} />
+        <span>{t("attributionDialog.samples")}</span>
+        <div className="row gap10">
+          <Seg className="sm" value={runs} label={t("attributionDialog.samples")} onChange={setRuns}
+            options={RUN_CHOICES.map((n) => ({ value: n, label: String(n) }))} />
+          {tooFewRuns && <span className="tiny warn-text">{t("attributionDialog.failoverFewRuns", { n: DUBIAS_MIN_RUNS })}</span>}
+        </div>
+        <span>{t("attributionDialog.scheduleInterval")}</span>
+        <div className="row gap10">
+          <Dropdown value={custom ? CUSTOM_INTERVAL : interval} label={t("attributionDialog.scheduleInterval")}
+            onChange={(v) => { setCustom(v === CUSTOM_INTERVAL); if (v !== CUSTOM_INTERVAL) setIntervalText(v); }}
+            options={[...INTERVAL_PRESETS.map((m) => ({ value: String(m), label: formatInterval(m) })), { value: CUSTOM_INTERVAL, label: t("attributionDialog.scheduleCustom") }]} />
+          {custom && (
+            <label className="attr-custom-min small muted">
+              <input type="number" className={`input mono${badInterval ? " bad" : ""}`} aria-label={t("attributionDialog.scheduleInterval")}
+                min={MIN_INTERVAL_MIN} max={MAX_INTERVAL_MIN} value={interval} onChange={(e) => setIntervalText(e.target.value)} />
+              {t("attributionDialog.scheduleMinutes")}
+            </label>
+          )}
+          {custom && badInterval && <span className="tiny warn-text">{t("attributionDialog.scheduleIntervalRange", { min: MIN_INTERVAL_MIN, max: MAX_INTERVAL_MIN })}</span>}
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+/** A scheduled line's badge: whether the model fits, or why there is no answer. */
+function lineBadge(tr: ScheduleTargetSummary): { cls: string; text: string } {
+  if (tr.outcome === "blocked") return { cls: "failed", text: t("attributionDialog.scheduleBlocked") };
+  const kinds = tr.results.map((r) => r.kind).filter((k) => k !== undefined);
+  const answered = kinds.length > 0 && (tr.outcome === "complete" || tr.outcome === "incomplete");
+  const kind = answered ? combineKinds(kinds) : null;
+  if (kind === "match") return { cls: "complete", text: t("attributionDialog.kindMatch") };
+  if (kind === "mismatch") return { cls: "failed", text: t("attributionDialog.kindMismatch") };
+  if (kind === "uncertain") return { cls: "incomplete", text: t("attributionDialog.kindUncertain") };
+  if (kind === "failed") return { cls: "failed", text: t("attributionDialog.badgeFailed") };
+  return { cls: tr.outcome, text: t(OUTCOME_KEY[tr.outcome]) };
+}
+
+function ScheduleCard({ s, onEdit, onRemove }: { s: AttributionSchedule; onEdit: () => void; onRemove: () => void }) {
+  const runState = useSyncExternalStore(attributionScheduler.subscribe, attributionScheduler.getSnapshot).running[s.id];
+  const time = (at: number) => new Date(at).toLocaleString(locale());
+  const title = s.name || s.model;
+  const facts = [
+    // Names made up for a schedule start with the model already.
+    ...(title.includes(s.model) ? [] : [s.model]),
+    s.failover
+      ? t("attributionDialog.failoverMeta", { main: s.targets[0].providerName, backups: s.failover.backups.map((x) => x.providerName).join(t("common.listSep")) })
+      : s.targets.map((x) => x.providerName).join(t("common.listSep")),
+    s.mode === "both" ? t("attributionDialog.modeBoth") : ENGINE_NAMES[s.mode],
+    tn("attributionDialog.scheduleSamplesCount", s.runs),
+    formatInterval(s.intervalMinutes),
+  ];
+  return (
+    <div className={`attr-sched-card${s.enabled ? "" : " off"}`}>
+      <div className="attr-sched-head">
+        <div className="grow minw0">
+          <div className="attr-sched-name ellipsis" title={title}>{title}</div>
+          <div className="tiny muted">{facts.join(" · ")}</div>
+        </div>
+        {runState ? (
+          <button type="button" className="btn xs" onClick={() => attributionScheduler.cancel(s.id)}>{t("attributionDialog.scheduleStop")}</button>
+        ) : (
+          <button type="button" className="btn xs" onClick={() => { attributionScheduler.runNow(s.id); }}>
+            <Icon.play size={11} />{t("attributionDialog.scheduleRunNow")}
+          </button>
+        )}
+        <button type="button" className="icon-btn" aria-label={t("common.edit")} onClick={onEdit}><Icon.edit size={12} /></button>
+        <button type="button" className="icon-btn" aria-label={t("common.delete")} onClick={onRemove}><Icon.trash size={12} /></button>
+        <Switch on={s.enabled} onChange={(on) => { attributionScheduler.toggle(s.id, on); }} label={title} />
+      </div>
+
+      {s.lastRun && s.lastRun.targets.length > 0 && (
+        <div className="attr-sched-results tiny">
+          {s.lastRun.targets.map((tr) => (
+            <div key={`${tr.agent}:${tr.provider}`} className="attr-sched-res">
+              <span className="strong ellipsis" title={tr.providerName}>{tr.providerName}</span>
+              <span>
+                <span className={`attr-badge ${lineBadge(tr).cls}`}>{lineBadge(tr).text}</span>
+              </span>
+              <span className="minw0">
+                {tr.results.map((r) => (
+                  <span key={r.engine} className="block muted">
+                    {tr.results.length > 1 ? `${ENGINE_NAMES[r.engine]}: ` : ""}
+                    <strong>{pct(r.ownProbability)}</strong>
+                    {r.bestModel ? ` · ${t("attributionDialog.historyBest", { model: r.bestModel, value: pct(r.bestProbability) })}` : ""}
+                  </span>
+                ))}
+                {tr.error && <span className="block warn-text">{scrub(tr.error)}</span>}
+              </span>
+            </div>
+          ))}
+          {s.lastRun.failover && (
+            <div className={`attr-sched-note ${s.lastRun.failover.status === "switched" ? "ok-text" : "warn-text"}`}>{scrub(failoverText(s.lastRun.failover))}</div>
+          )}
+        </div>
+      )}
+
+      <div className="attr-sched-times tiny muted">
+        {runState ? (
+          <span><span className="spin" aria-hidden="true">↻</span> {t("attributionDialog.scheduleRunning", { done: runState.completed, total: runState.total })}</span>
+        ) : (
+          <>
+            <span>{s.lastRunAt ? t("attributionDialog.scheduleLastRun", { time: time(s.lastRunAt) }) : t("attributionDialog.scheduleNeverRun")}</span>
+            <span>{s.enabled && s.nextRunAt ? t("attributionDialog.scheduleNextRun", { time: time(s.nextRunAt) }) : t("attributionDialog.schedulePaused")}</span>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function ScheduleView({ options, modelSuggestions, initialModel, initialSelectedKeys, initialMode, initialRuns }: {
+  options: AttributionProviderOption[];
+  modelSuggestions: string[];
+  initialModel: string;
+  initialSelectedKeys: string[];
+  initialMode: Mode;
+  initialRuns: Runs;
+}) {
+  const snap = useSyncExternalStore(attributionScheduler.subscribe, attributionScheduler.getSnapshot);
+  /** The open editor: a copy of the schedule as it was, or null for a new one. */
+  const [editing, setEditing] = useState<{ schedule: AttributionSchedule | null } | null>(null);
+  const [err, setErr] = useState<string | null>(null);
 
   const remove = async (s: AttributionSchedule) => {
     if (await ask({
@@ -950,184 +1101,30 @@ export function ScheduleView({ options, modelSuggestions, initialModel, initialS
     }
   };
 
-  // Dubias alone can't tell with fewer samples, so failover would never act.
-  const tooFewRuns = failover && mode === "dubias" && runs < DUBIAS_MIN_RUNS;
-  const canSave = !!model.trim() && !tooFewRuns && (failover ? !!primary && backups.length > 0 : selectedKeys.length > 0) && !saving;
-
   return (
     <div className="stack8">
       <div className="row gap10">
         <span className="tiny muted grow">{t("attributionDialog.scheduleHint")}</span>
-        {!editing && (
-          <button type="button" className="btn primary" onClick={startNew}>
-            <Icon.plus size={13} />{t("attributionDialog.scheduleNew")}
-          </button>
-        )}
+        <button type="button" className="btn primary" onClick={() => setEditing({ schedule: null })}>
+          <Icon.plus size={13} />{t("attributionDialog.scheduleNew")}
+        </button>
       </div>
 
       {(err || snap.error) && <div className="ptest-res bad"><span>{scrub(err ?? snap.error)}</span></div>}
 
-      {editing && (
-        <div key={editing} className="attr-sched-form">
-          <div className="row gap6">
-            <strong className="small">{t(editing === "new" ? "attributionDialog.scheduleNew" : "attributionDialog.scheduleEdit")}</strong>
-            <span className="grow" />
-            <Switch on={enabled} onChange={setEnabled} label={t("attributionDialog.scheduleEnabled")} />
-          </div>
-
-          <div className="attr-model-row">
-            <span className="small">{t("attributionDialog.scheduleName")}</span>
-            <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder={t("attributionDialog.scheduleNamePlaceholder")} />
-          </div>
-
-          <div className="attr-model-row">
-            <span className="small">{t("attributionDialog.requestModel")}</span>
-            <ComboBox value={model} options={modelSuggestions} onChange={setModel} placeholder={t("attributionDialog.modelPlaceholder")} label={t("attributionDialog.requestModel")} />
-          </div>
-
-          <ToggleRow title={t("attributionDialog.failover")} on={failover} onChange={toggleFailover}
-            disabled={!failover && !switchable.length} keepHint={!switchable.length}
-            hint={t(switchable.length ? "attributionDialog.failoverHint" : "attributionDialog.failoverNoLines")} />
-
-          {failover ? (
-            <>
-              <div className="attr-model-row">
-                <span className="small">{t("attributionDialog.failoverPrimary")}</span>
-                <Dropdown value={primary} label={t("attributionDialog.failoverPrimary")} onChange={choosePrimary}
-                  options={primary ? lineOptions([primary], switchable, true) : [{ value: "", label: t("attributionDialog.failoverPickPrimary") }, ...lineOptions([], switchable, true)]} />
-              </div>
-              <div className="attr-model-row">
-                <span className="small">{t("attributionDialog.failoverBackups")}</span>
-                {backupChoices.length || backups.length ? (
-                  <MultiDropdown values={backups} label={t("attributionDialog.failoverBackups")} onChange={setBackups}
-                    placeholder={t("attributionDialog.failoverPickBackups")} options={lineOptions(backups, backupChoices, false)} />
-                ) : (
-                  <span className="tiny muted">{t("attributionDialog.failoverNoBackups", { agent: switchable.find((o) => o.agent === primaryAgent)?.agentName ?? primaryAgent ?? "" })}</span>
-                )}
-              </div>
-            </>
-          ) : (
-            <ProviderPicker options={options} selectedKeys={selectedKeys} onChange={setSelectedKeys} />
-          )}
-
-          <div className="attr-runs">
-            <span className="small">{t("attributionDialog.bank")}</span>
-            <Seg className="sm" value={mode} label={t("attributionDialog.bank")} onChange={setMode}
-              options={MODES.map((m) => ({ value: m, label: m === "both" ? t("attributionDialog.modeBoth") : ENGINE_NAMES[m] }))} />
-            <span className="small">{t("attributionDialog.samples")}</span>
-            <Seg className="sm" value={runs} label={t("attributionDialog.samples")} onChange={setRuns}
-              options={RUN_CHOICES.map((n) => ({ value: n, label: String(n) }))} />
-          </div>
-
-          {tooFewRuns && <div className="tiny warn-text">{t("attributionDialog.failoverFewRuns", { n: DUBIAS_MIN_RUNS })}</div>}
-
-          <div className="attr-runs">
-            <span className="small">{t("attributionDialog.scheduleInterval")}</span>
-            <div className="attr-presets">
-              {INTERVAL_PRESETS.map((m) => (
-                <button key={m} type="button" className={`btn xs${intervalMin === m ? " primary" : ""}`} onClick={() => setIntervalMin(m)}>
-                  {formatInterval(m)}
-                </button>
-              ))}
-            </div>
-            <label className="attr-custom-min tiny muted">
-              <span>{t("attributionDialog.scheduleCustomMinutes")}</span>
-              <input
-                type="number"
-                className="input sm mono"
-                min={MIN_INTERVAL_MIN}
-                max={MAX_INTERVAL_MIN}
-                value={intervalMin}
-                onChange={(e) => setIntervalMin(Number(e.target.value) || MIN_INTERVAL_MIN)}
-              />
-            </label>
-          </div>
-
-          <div className="row gap6">
-            <span className="grow" />
-            <button type="button" className="btn" onClick={() => setEditing(null)}>{t("common.cancel")}</button>
-            <button type="button" className="btn primary" disabled={!canSave} onClick={() => { save(); }}>{t("attributionDialog.scheduleSave")}</button>
-          </div>
-        </div>
-      )}
-
       {!snap.loaded ? (
         <div className="tiny muted">{t("common.reading")}</div>
-      ) : snap.schedules.length === 0 && !editing ? (
+      ) : snap.schedules.length === 0 ? (
         <div className="empty tiny">{t("attributionDialog.scheduleEmpty")}</div>
       ) : (
         <div className="attr-sched-list">
-          {snap.schedules.map((s) => {
-            const runState = snap.running[s.id];
-            return (
-              <div key={s.id} className={`attr-sched-card${s.enabled ? "" : " off"}`}>
-                <div className="row gap6">
-                  <strong className="small ellipsis">{s.name || s.model}</strong>
-                  <span className="mono tiny muted ellipsis">{s.model}</span>
-                  <span className="attr-badge engine">{s.mode === "both" ? t("attributionDialog.modeBoth") : ENGINE_NAMES[s.mode]}</span>
-                  <span className="grow" />
-                  {runState ? (
-                    <button type="button" className="btn xs" onClick={() => attributionScheduler.cancel(s.id)}>
-                      {t("attributionDialog.scheduleStop")}
-                    </button>
-                  ) : (
-                    <button type="button" className="btn xs" onClick={() => { attributionScheduler.runNow(s.id); }}>
-                      <Icon.play size={11} />{t("attributionDialog.scheduleRunNow")}
-                    </button>
-                  )}
-                  <button type="button" className="icon-btn" aria-label={t("common.edit")} onClick={() => startEdit(s)}><Icon.edit size={12} /></button>
-                  <button type="button" className="icon-btn" aria-label={t("common.delete")} onClick={() => { remove(s); }}><Icon.trash size={12} /></button>
-                  <Switch on={s.enabled} onChange={(on) => { attributionScheduler.toggle(s.id, on); }} label={s.name || s.model} />
-                </div>
-
-                <div className="tiny muted attr-sched-meta">
-                  {s.failover ? (
-                    <span>{t("attributionDialog.failoverMeta", { main: s.targets[0].providerName, backups: s.failover.backups.map((x) => x.providerName).join(t("common.listSep")) })}</span>
-                  ) : (
-                    <span>{tn("attributionDialog.scheduleProvidersCount", s.targets.length)} ({s.targets.map((x) => x.providerName).join(t("common.listSep"))})</span>
-                  )}
-                  <span>· {tn("attributionDialog.scheduleSamplesCount", s.runs)}</span>
-                  <span>· {formatInterval(s.intervalMinutes)}</span>
-                </div>
-
-                <div className="tiny muted attr-sched-meta">
-                  {runState ? (
-                    <span><span className="spin" aria-hidden="true">↻</span> {t("attributionDialog.scheduleRunning", { done: runState.completed, total: runState.total })}</span>
-                  ) : (
-                    <>
-                      <span>{s.lastRunAt ? t("attributionDialog.scheduleLastRun", { time: new Date(s.lastRunAt).toLocaleString(locale()) }) : t("attributionDialog.scheduleNeverRun")}</span>
-                      <span>· {s.enabled && s.nextRunAt ? t("attributionDialog.scheduleNextRun", { time: new Date(s.nextRunAt).toLocaleString(locale()) }) : t("attributionDialog.schedulePaused")}</span>
-                    </>
-                  )}
-                </div>
-
-                {s.lastRun && s.lastRun.targets.length > 0 && (
-                  <div className="attr-sched-results">
-                    {s.lastRun.targets.map((tr) => (
-                      <div key={`${tr.agent}:${tr.provider}`} className="attr-sched-res tiny">
-                        <span className="strong">{tr.providerName}</span>
-                        <span className={`attr-badge ${tr.outcome === "blocked" ? "failed" : tr.outcome}`}>
-                          {tr.outcome === "blocked" ? t("attributionDialog.scheduleBlocked") : t(OUTCOME_KEY[tr.outcome])}
-                        </span>
-                        {tr.results.map((r) => (
-                          <span key={r.engine} className="muted">
-                            {tr.results.length > 1 ? `${ENGINE_NAMES[r.engine]}: ` : ""}
-                            <strong>{pct(r.ownProbability)}</strong>
-                            {r.bestModel ? ` (${r.bestModel} ${pct(r.bestProbability)})` : ""}
-                          </span>
-                        ))}
-                        {tr.error && <span className="warn-text ellipsis">{scrub(tr.error)}</span>}
-                      </div>
-                    ))}
-                    {s.lastRun.failover && (
-                      <div className={`tiny ${s.lastRun.failover.status === "switched" ? "ok-text" : "warn-text"}`}>{scrub(failoverText(s.lastRun.failover))}</div>
-                    )}
-                  </div>
-                )}
-              </div>
-            );
-          })}
+          {snap.schedules.map((s) => <ScheduleCard key={s.id} s={s} onEdit={() => setEditing({ schedule: s })} onRemove={() => { remove(s); }} />)}
         </div>
+      )}
+
+      {editing && (
+        <ScheduleEditor schedule={editing.schedule} options={options} modelSuggestions={modelSuggestions}
+          defaults={{ model: initialModel, selectedKeys: initialSelectedKeys, mode: initialMode, runs: initialRuns }} onClose={() => setEditing(null)} />
       )}
     </div>
   );

@@ -58,6 +58,7 @@ describe("scheduled runs", () => {
     const { use, notify, saved } = await run({ failover: { backups: [line("b1"), line("b2")] } });
     expect(use.mock.calls).toEqual([[line("main"), line("b2")]]);
     expect(saved.lastRun?.targets.map((x) => x.provider)).toEqual(["main", "b1", "b2"]);
+    expect(saved.lastRun?.targets.map((x) => x.results[0].kind)).toEqual(["mismatch", "mismatch", "match"]);
     expect(saved.lastRun?.failover).toEqual({ status: "switched", from: "main", to: "b2", error: null });
     expect(notify).toHaveBeenCalledTimes(1);
     expect(saved.failover?.backups).toHaveLength(2);

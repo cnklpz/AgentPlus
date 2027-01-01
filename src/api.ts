@@ -1567,11 +1567,11 @@ let demoAttrSchedules: unknown[] = [
       targets: [
         {
           agent: "codex", provider: "relay", providerName: "Relay", outcome: "complete",
-          results: [{ engine: "modeltrace", outcome: "complete", ownProbability: 0.986, ownRank: 1, bestModel: "gpt-6-astra", bestProbability: 0.986, verdict: "scored", accepted: true, valid: 3, requested: 3 }],
+          results: [{ engine: "modeltrace", outcome: "complete", kind: "match", ownProbability: 0.986, ownRank: 1, bestModel: "gpt-6-astra", bestProbability: 0.986, verdict: "scored", accepted: true, valid: 3, requested: 3 }],
         },
         {
           agent: "codex", provider: "openrouter", providerName: "OpenRouter", outcome: "complete",
-          results: [{ engine: "modeltrace", outcome: "complete", ownProbability: 0.018, ownRank: 7, bestModel: "gpt-5.5", bestProbability: 0.942, verdict: "scored", accepted: true, valid: 3, requested: 3 }],
+          results: [{ engine: "modeltrace", outcome: "complete", kind: "mismatch", ownProbability: 0.018, ownRank: 7, bestModel: "gpt-5.5", bestProbability: 0.942, verdict: "scored", accepted: true, valid: 3, requested: 3 }],
         },
       ],
     },

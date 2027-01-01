@@ -3,7 +3,7 @@
 import { t } from "../i18n";
 import type { BatchItemState } from "./batch";
 import type { EngineId } from "./engines";
-import { type ResultKind, type ResultSummary, classify, summarize } from "./history";
+import { type ResultKind, type ResultSummary, classify, combineKinds, summarize } from "./history";
 import type { ScheduleTarget } from "./schedule";
 
 export const FAILOVER_STATUSES = ["switched", "noMatch", "notInUse", "failed"] as const;
@@ -54,12 +54,7 @@ export function lineResult(item: BatchItemState | undefined, candidates: Partial
     const c = candidates[id];
     return r && c ? certain(summarize(r, c), c) : "failed";
   });
-  const match = kinds.includes("match");
-  const mismatch = kinds.includes("mismatch");
-  if (match && mismatch) return "uncertain";
-  if (mismatch) return "mismatch";
-  if (match) return "match";
-  return kinds.includes("uncertain") ? "uncertain" : "failed";
+  return combineKinds(kinds);
 }
 
 export interface FailoverRun {

@@ -90,6 +90,38 @@ describe("failover in the schedule form", () => {
     expect(labelled(t("attributionDialog.failover")).disabled).toBe(true);
   });
 
+  it("edits in a dialog of its own; Cancel keeps the schedule and a bad interval can't be saved", async () => {
+    const save = vi.spyOn(attributionScheduler, "save").mockResolvedValue([]);
+    vi.spyOn(attributionScheduler, "getSnapshot").mockReturnValue(SNAP);
+    const line = (kind?: "mismatch") => ({ agent: "codex", provider: kind ?? "old", providerName: kind ?? "old", outcome: "complete" as const,
+      results: [{ engine: "modeltrace" as const, outcome: "complete" as const, kind, ownProbability: 0.1, ownRank: 2, bestModel: "x", bestProbability: 0.9, verdict: "scored" as const, accepted: true, valid: 3, requested: 3 }] });
+    SNAP.schedules = [{ v: 1, id: "s", name: "Edit me", enabled: true, model: "m", targets: [{ agent: "codex", provider: "a", providerName: "A" }], mode: "modeltrace", runs: 3,
+      intervalMinutes: 45, createdAt: 1, updatedAt: 1, lastRunAt: 1, nextRunAt: null, lastRun: { at: 1, durationMs: 1, targets: [line("mismatch"), line()] } }];
+    await render(OPTIONS, []);
+    // A run saved before the kind was kept only says that it finished.
+    expect([...host.querySelectorAll(".attr-sched-res .attr-badge")].map((b) => b.textContent)).toEqual([t("attributionDialog.kindMismatch"), t("attributionDialog.statusComplete")]);
+    await click(labelled(t("common.edit")));
+    const dialog = () => host.querySelector('[role="dialog"]');
+    expect(dialog()).not.toBeNull();
+    // 45 is no preset: shown as a custom interval.
+    const minutes = host.querySelector<HTMLInputElement>('input[type="number"]')!;
+    expect(minutes.value).toBe("45");
+    const type = (v: string) => act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(minutes, v);
+      minutes.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await type("");
+    expect(byText(t("attributionDialog.scheduleSave")).disabled).toBe(true);
+    await type("50");
+    await click(byText(t("attributionDialog.scheduleSave")));
+    expect(save.mock.calls[0][0]).toMatchObject({ id: "s", intervalMinutes: 50 });
+    expect(dialog()).toBeNull();
+    await click(labelled(t("common.edit")));
+    await click(byText(t("common.cancel")));
+    expect(dialog()).toBeNull();
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+
   it("drops backups that don't fit a new main line", () => {
     expect(pickPrimary(OPTIONS, "codex:b", ["codex:b", "codex:c"])).toEqual(["codex:c"]);
     expect(pickPrimary(OPTIONS, "claude:d", ["codex:b", "codex:c"])).toEqual([]);

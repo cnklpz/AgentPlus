@@ -258,7 +258,6 @@ html, body, #root, .app { overflow: hidden; }
 .attr-source p { margin: 6px 0 0; }
 .attr-license { margin: 6px 0 0; max-height: 160px; overflow: auto; white-space: pre-wrap; font-size: 11px; padding: 8px; border-radius: 8px; background: var(--sunken); }
 .attr-model-row { display: grid; grid-template-columns: 92px minmax(0, 1fr); align-items: center; gap: 10px; }
-.attr-model-row .dd-btn { width: 100%; max-width: none; }
 .dd-order { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; flex-shrink: 0; border: 1px solid var(--line); border-radius: 5px; font: 700 11px var(--sans); }
 .dd-item.sel .dd-order { background: var(--accent-soft); border-color: var(--accent); }
 .attr-prov-box { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid var(--line2); border-radius: 10px; background: var(--surface-2); }
@@ -281,16 +280,29 @@ html, body, #root, .app { overflow: hidden; }
 .attr-batch-scores { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .attr-batch-chip { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .attr-batch-detail { display: flex; flex-direction: column; gap: 8px; padding: 4px 12px 12px; border-top: 1px solid var(--line2); background: var(--surface-2); }
-.attr-sched-form { display: flex; flex-direction: column; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); }
-.attr-presets { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
-.attr-custom-min { display: flex; align-items: center; gap: 6px; }
-.attr-custom-min input { width: 76px; }
-.attr-sched-list { display: flex; flex-direction: column; gap: 8px; }
-.attr-sched-card { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid var(--line2); border-radius: 10px; background: var(--surface-2); }
+/* Scheduled tests: the editor dialog (labels share one column) and the list. */
+.modal.attr-sched-modal { width: min(600px, 100%); }
+.attr-sched-modal .modal-foot .switch { flex-shrink: 0; }
+.attr-form { display: grid; grid-template-columns: 92px minmax(0, 1fr); align-items: center; gap: 12px 14px; }
+.attr-form > :nth-child(odd) { font-size: 12.5px; font-weight: 600; color: var(--ink2); }
+.attr-form .seg { justify-self: start; }
+.attr-form > .dd > .dd-btn { width: 100%; max-width: none; height: 34px; }
+.attr-failover { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.attr-failover.on { border-color: var(--accent-line); }
+.attr-failover .gw-toggle { border: 0; background: transparent; }
+.attr-failover .attr-form { padding: 12px 14px; border-top: 1px solid var(--line2); }
+.attr-custom-min { display: flex; align-items: center; gap: 8px; }
+.attr-custom-min input { width: 84px; height: 32px; }
+.attr-sched-list { display: flex; flex-direction: column; gap: 10px; }
+.attr-sched-card { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); overflow: hidden; }
 .attr-sched-card.off { opacity: .72; }
-.attr-sched-meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.attr-sched-results { display: flex; flex-direction: column; gap: 4px; padding-top: 6px; border-top: 1px solid var(--line2); }
-.attr-sched-res { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-variant-numeric: tabular-nums; }
+.attr-sched-head { display: flex; align-items: center; gap: 8px; padding: 12px 14px; }
+.attr-sched-head .switch { margin-left: 4px; }
+.attr-sched-name { font-size: 13px; font-weight: 600; margin-bottom: 2px; }
+.attr-sched-results { display: grid; grid-template-columns: fit-content(150px) max-content minmax(0, 1fr); align-items: baseline; gap: 7px 12px; padding: 10px 14px; border-top: 1px solid var(--line2); font-variant-numeric: tabular-nums; }
+.attr-sched-res { display: contents; }
+.attr-sched-note { grid-column: 1 / -1; }
+.attr-sched-times { display: flex; justify-content: space-between; gap: 4px 12px; flex-wrap: wrap; padding: 8px 14px; border-top: 1px solid var(--line2); background: var(--surface-2); }
 /* Compact attribution / scheduled-test pill on ProviderCard and ModelTable rows */
 .pcard-foot { margin-top: auto; }
 .pcard-attr-wrap { padding: 0 16px 10px; }
