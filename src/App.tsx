@@ -20,7 +20,7 @@ import { ProviderDialog, type ProviderSave } from "./components/ProviderDialog";
 import { ProvidersHub } from "./components/ProvidersHub";
 import { HubAside } from "./components/HubAside";
 import { ServiceDetail } from "./components/ServiceDetail";
-import { ImportLinkDialog, linkIn } from "./components/ImportLink";
+import { ImportLinkDialog } from "./components/ImportLink";
 import { ExportProviderDialog } from "./components/ExportProvider";
 import { type ServiceSave, ServiceDialog } from "./components/ServiceDialog";
 import { EnvSwitch } from "./components/EnvSwitch";
@@ -1276,22 +1276,6 @@ export default function App() {
     setHubDialog(undefined);
     setDialog({ editing: null, imported: r, n: ++importSeq.current });
   });
-  /** "Paste provider": imports the link on the clipboard; asks for it when the clipboard can't be read. */
-  const pasteProvider = async (agent: AgentState["id"] | null) => {
-    let text: string;
-    try {
-      text = await navigator.clipboard.readText();
-    } catch {
-      if (activeScope()) setLinkOpen({ agent });
-      return;
-    }
-    try {
-      const item = await api.parseImportLink(linkIn(text));
-      if (activeScope()) importInto.current(item, agent);
-    } catch (e) {
-      flash(t("app.importFailed", { err: errText(e) }), true);
-    }
-  };
   useEffect(() => {
     if (!inTauri || !agentsReady) return;
     const take = () => api.takeImports().then((items) => {
@@ -1475,9 +1459,8 @@ export default function App() {
   /** Add-group dialog inside a station (its name and first address suggested). */
   const addGroupIn = (s: Station) => setHubDialog({ group: null, prefill: { name: `${s.name} — `, baseUrl: s.groups[0]?.baseUrl ?? "", station: s.name } });
 
-  /** Paste / import a provider, into `a` or (null) the provider library. */
+  /** Import a provider, into `a` or (null) the provider library. */
   const importItems = (a: AgentState | null): MenuItem[] => (a && (a.readonly || a.accountOnly) ? [] : [
-    { label: t("app.pasteProvider"), icon: <Icon.plus size={13} />, disabled: busy, action: () => { void pasteProvider(a?.id ?? null); } },
     { label: t("app.importProvider"), icon: <Icon.download size={13} />, disabled: busy, action: () => setLinkOpen({ agent: a?.id ?? null }) },
   ]);
 
@@ -1536,8 +1519,6 @@ export default function App() {
               action: () => setExporting([{ agent: st.id, provider: p.id, name: p.name, baseUrl: p.baseUrl!, api: p.api, hasKey: p.hasKey, keyHint: p.keyHint }]),
             }];
           })() : []),
-          "sep",
-          ...importItems(st),
           ...(p.editable && !p.isNew && !p.isDeleted ? ["sep" as const, { label: t("app.deleteProviderMenu"), icon: <Icon.trash size={12} />, danger: true, disabled: st.readonly || isCur, note: isCur && !st.readonly ? t("common.deleteInUse") : undefined, action: () => { askDeleteProvider(p); } }] : []),
           ...(p.isNew || p.isDeleted ? ["sep" as const, { label: t(p.isNew ? "common.undoAdd" : "common.undoDelete"), icon: <Icon.back size={12} />, action: () => undoProvider(p) }] : []),
           "sep",

@@ -48,7 +48,6 @@ export default {
   exportMenu: "Export…",
   exportPending: "Apply the pending changes first",
   exportGateway: "Goes through this device's local gateway; export the original provider instead",
-  pasteProvider: "Paste provider",
   importProvider: "Import provider…",
   importMcpHidden: "MCP is hidden. Turn on \"Show MCP\" in Settings to import this link",
   importNeedsGemini: "This link is for Gemini CLI, which AgentPlus can't find here",

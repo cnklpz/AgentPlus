@@ -50,7 +50,6 @@ const zh: typeof en = {
   exportMenu: "导出…",
   exportPending: "请先应用待写入的改动",
   exportGateway: "走的是本机网关，请导出原始供应商",
-  pasteProvider: "粘贴供应商",
   importProvider: "导入供应商…",
   importMcpHidden: "MCP 已隐藏，请先在设置里打开「显示 MCP」再导入这个链接",
   importNeedsGemini: "这个链接是给 Gemini CLI 用的，但这里没有检测到 Gemini CLI",
