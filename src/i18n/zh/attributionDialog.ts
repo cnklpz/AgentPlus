@@ -175,7 +175,7 @@ const zh: typeof en = {
 
   // 降智自动切换
   failover: "降智自动切换",
-  failoverHint: "使用中的线路检测为其他模型时，按勾选顺序检测备用线路，切换到第一条一致的。检测失败或未归因时不切换。",
+  failoverHint: "每次都测试主线路和所有备用线路。使用中的线路检测为其他模型时，按勾选顺序切换到第一条一致的；检测失败或未归因时不切换。",
   failoverNoLines: "没有可切换的供应商。只有同一时间使用一个供应商的 Agent 支持切换。",
   failoverPrimary: "主线路",
   failoverBackups: "备用线路",

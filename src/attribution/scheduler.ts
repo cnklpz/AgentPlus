@@ -20,6 +20,7 @@ import {
   clampInterval,
   computeNextRun,
   parseSchedules,
+  scheduleLines,
   startupNextRun,
   summarizeScheduleRun,
 } from "./schedule";
@@ -67,7 +68,7 @@ type TestSetup = Pick<AttributionSchedule, "model" | "mode" | "runs" | "targets"
 
 /** Whether two versions of a schedule test the same thing (name, interval and the switch aside). */
 function sameTest(a: TestSetup, b: TestSetup): boolean {
-  const key = (s: TestSetup) => JSON.stringify([s.model, s.mode, s.runs, !!s.failover, [...s.targets, ...(s.failover?.backups ?? [])].map((x) => [x.agent, x.provider])]);
+  const key = (s: TestSetup) => JSON.stringify([s.model, s.mode, s.runs, !!s.failover, scheduleLines(s).map((x) => [x.agent, x.provider])]);
   return key(a) === key(b);
 }
 
@@ -209,7 +210,9 @@ class AttributionScheduler {
       else delete next[id];
       this.emit({ running: next });
     };
-    setRun({ startedAt, completed: 0, total: s.targets.length });
+    // With failover the backups are tested as well, each time.
+    const total = scheduleLines(s).length;
+    setRun({ startedAt, completed: 0, total });
 
     try {
       const used = enginesOf(s.mode);
@@ -282,7 +285,6 @@ class AttributionScheduler {
           }
         }
 
-        const before = results.length;
         if (!tasks.length || token.cancelled) return [];
         const done = await runBatchAttribution({
           tasks,
@@ -293,7 +295,7 @@ class AttributionScheduler {
           onUpdate: (items) => {
             const completed = items.filter((x) => x.status === "done" || x.status === "error" || x.status === "cancelled").length;
             const active = items.find((x) => x.status === "running");
-            setRun({ startedAt, completed: before + completed + blocked.length, total: Math.max(s.targets.length, before + blocked.length + items.length), current: active?.task.providerName });
+            setRun({ startedAt, completed: completed + blocked.length, total, current: active?.task.providerName });
           },
           onFinishedEngine: (task, planItem, report) => {
             if (report.requests === 0) return;
@@ -320,17 +322,19 @@ class AttributionScheduler {
       const backups = s.failover?.backups ?? [];
       const switcher = backups.length ? this.host?.open(s.targets[0].agent) : undefined;
       if (switcher) {
-        const lines = [s.targets[0], ...backups];
         failover = await runFailover({
-          lines,
+          lines: scheduleLines(s),
           switcher,
-          test: async (line) => lineResult((await testLines([line]))[0], candidates),
+          test: async (all) => {
+            const items = await testLines(all);
+            return all.map((l) => lineResult(items.find((x) => x.task.provider === l.provider), candidates));
+          },
           stopped: () => token.cancelled,
           errorText: errText,
         });
         if (failover) this.host?.notify(s.targets[0].agent, failover);
       } else {
-        await testLines(s.targets);
+        await testLines(scheduleLines(s));
       }
 
       const finishedAt = Date.now();

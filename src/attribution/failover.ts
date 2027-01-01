@@ -1,5 +1,5 @@
 // Automatic failover for scheduled attribution tests: when the line (provider) an agent uses
-// answers as another model, test the backups in order and switch to the first that matches.
+// answers as another model, switch to the first of the other lines that matches.
 import { t } from "../i18n";
 import type { BatchItemState } from "./batch";
 import type { EngineId } from "./engines";
@@ -58,49 +58,48 @@ export function lineResult(item: BatchItemState | undefined, candidates: Partial
 }
 
 export interface FailoverRun {
-  /** The main line first, then the backups in the order to try them. */
+  /** The main line first, then the backups in the order to prefer them. */
   lines: ScheduleTarget[];
   switcher: LineSwitcher;
-  test: (line: ScheduleTarget) => Promise<ResultKind>;
+  /** Tests every line; the results are in the order of `lines`. */
+  test: (lines: ScheduleTarget[]) => Promise<ResultKind[]>;
   /** True once the run was stopped or the schedule changed: nothing may be switched any more. */
   stopped: () => boolean;
   errorText: (e: unknown) => string;
 }
 
 /**
- * Tests the line in use (the main line when the agent uses none of them) and fails over on a
- * mismatch. Null when nothing had to be done. A line the user picked by hand is left alone.
+ * Tests all lines, backups included, so each has a current result. When the one in use (the main
+ * line when the agent uses none of them) mismatches, switches to the first that matches. Null
+ * when nothing had to be done. A line the user picked by hand is left alone.
  */
 export async function runFailover(o: FailoverRun): Promise<FailoverResult | null> {
+  const kinds = await o.test(o.lines);
+  if (o.stopped()) return null;
   let current: string | null = null;
   let error: string | null = null;
   try {
+    // Read after the tests: the user may have switched meanwhile.
     current = await o.switcher.current();
   } catch (e) {
     error = o.errorText(e);
   }
   if (o.stopped()) return null;
-  const used = o.lines.find((l) => l.provider === current);
-  const from = used ?? o.lines[0];
-  if ((await o.test(from)) !== "mismatch" || o.stopped()) return null;
+  const at = o.lines.findIndex((l) => l.provider === current);
+  const from = o.lines[Math.max(0, at)];
+  if (kinds[Math.max(0, at)] !== "mismatch") return null;
 
   const result = (status: FailoverStatus, to: string | null = null, err: string | null = null): FailoverResult =>
     ({ status, from: from.providerName, to, error: err });
   if (error !== null) return result("failed", null, error);
-  if (!used) return result("notInUse");
-
-  for (const line of o.lines) {
-    if (line === from) continue;
-    const kind = await o.test(line);
-    if (o.stopped()) return null;
-    if (kind !== "match") continue;
-    try {
-      return (await o.switcher.use(from, line)) ? result("switched", line.providerName) : result("notInUse");
-    } catch (e) {
-      return result("failed", line.providerName, o.errorText(e));
-    }
+  if (at < 0) return result("notInUse");
+  const to = o.lines.find((_, i) => kinds[i] === "match");
+  if (!to) return result("noMatch");
+  try {
+    return (await o.switcher.use(from, to)) ? result("switched", to.providerName) : result("notInUse");
+  } catch (e) {
+    return result("failed", to.providerName, o.errorText(e));
   }
-  return result("noMatch");
 }
 
 /** The result in words, for the notice and the schedule list. */

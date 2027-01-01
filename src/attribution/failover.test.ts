@@ -14,7 +14,7 @@ function setup(kinds: Record<string, ResultKind>, current: string | null, over: 
   const run = () => runFailover({
     lines: LINES,
     switcher: { current: async () => current, use },
-    test: async (l) => { tested.push(l.provider); return kinds[l.provider] ?? "failed"; },
+    test: async (ls) => ls.map((l) => { tested.push(l.provider); return kinds[l.provider] ?? "failed"; }),
     stopped: () => false,
     errorText: String,
     ...over,
@@ -33,20 +33,20 @@ describe("runFailover", () => {
   it.each(["match", "uncertain", "failed"] as const)("leaves the line alone when its test is %s", async (kind) => {
     const s = setup({ main: kind, b1: "match" }, "main");
     expect(await s.run()).toBeNull();
-    expect(s.tested).toEqual(["main"]);
+    expect(s.tested).toEqual(["main", "b1", "b2"]);
     expect(s.use).not.toHaveBeenCalled();
   });
 
-  it("tests the backup in use after a switch, and tries the main line first from there", async () => {
+  it("judges the backup in use after a switch, and prefers the main line from there", async () => {
     const s = setup({ main: "match", b1: "mismatch", b2: "match" }, "b1");
     expect((await s.run())?.to).toBe("MAIN");
-    expect(s.tested).toEqual(["b1", "main"]);
+    expect(s.tested).toEqual(["main", "b1", "b2"]);
   });
 
   it("does not move an agent that uses another provider, before or during the test", async () => {
     const s = setup({ main: "mismatch", b1: "match" }, "own-choice");
     expect((await s.run())?.status).toBe("notInUse");
-    expect(s.tested).toEqual(["main"]);
+    expect(s.tested).toEqual(["main", "b1", "b2"]);
     const moved = setup({ main: "mismatch", b1: "match" }, "main", { switcher: { current: async () => "main", use: async () => false } });
     expect((await moved.run())?.status).toBe("notInUse");
   });
@@ -63,7 +63,7 @@ describe("runFailover", () => {
     const s = setup({}, "main", {
       switcher: { current: async () => "main", use },
       stopped: () => stopped,
-      test: async (l) => { if (l.provider === "b1") stopped = true; return l.provider === "main" ? "mismatch" : "match"; },
+      test: async () => { stopped = true; return ["mismatch", "match", "match"]; },
     });
     expect(await s.run()).toBeNull();
     expect(use).not.toHaveBeenCalled();
@@ -74,7 +74,6 @@ describe("runFailover", () => {
     expect(await refused.run()).toEqual({ status: "failed", from: "MAIN", to: "B1", error: "no key" });
     const unread = setup({ main: "mismatch", b1: "match" }, "main", { switcher: { current: async () => { throw "gone"; }, use: async () => true } });
     expect((await unread.run())?.error).toBe("gone");
-    expect(unread.tested).toEqual(["main"]);
   });
 });
 

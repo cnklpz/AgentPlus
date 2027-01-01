@@ -173,7 +173,7 @@ export default {
 
   // Failover
   failover: "Switch when downgraded",
-  failoverHint: "If the line in use answers as another model, backups are tested in the order picked and the agent switches to the first one that matches. Failed or uncertain tests never switch.",
+  failoverHint: "Every run tests the main line and all backups. If the line in use answers as another model, the agent switches to the first one that matches, in the order picked. Failed or uncertain tests never switch.",
   failoverNoLines: "No provider to switch to. Only agents that use one provider at a time can switch.",
   failoverPrimary: "Main line",
   failoverBackups: "Backup lines",

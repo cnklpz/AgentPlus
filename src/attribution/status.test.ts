@@ -109,4 +109,10 @@ describe("attribution status badges", () => {
     expect(latestModelBadge(hist, scheds, "codex", "relay", "gpt-6-sol")).toBeNull();
     expect(latestModelBadge(hist, scheds, "codex", "openrouter", "gpt-6-sol")).toMatchObject({ tone: "idle", kind: "scheduled" });
   });
+
+  it("marks a failover backup as monitored too", () => {
+    const s = baseSchedule({ failover: { backups: [{ agent: "codex", provider: "spare", providerName: "Spare" }] } });
+    expect(latestProviderBadge([], [s], "codex", "spare")?.kind).toBe("scheduled");
+    expect(latestProviderBadge([], [s], "codex", "other")).toBeNull();
+  });
 });

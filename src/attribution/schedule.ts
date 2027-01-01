@@ -77,6 +77,11 @@ export interface AttributionSchedule {
   lastRun: ScheduleLastRun | null;
 }
 
+/** Every provider a run tests: the targets, then the failover backups. */
+export function scheduleLines(s: Pick<AttributionSchedule, "targets" | "failover">): ScheduleTarget[] {
+  return [...s.targets, ...(s.failover?.backups ?? [])];
+}
+
 export function clampInterval(minutes: number): number {
   if (!Number.isFinite(minutes)) return 60;
   return Math.max(MIN_INTERVAL_MIN, Math.min(MAX_INTERVAL_MIN, Math.round(minutes)));

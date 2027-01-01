@@ -3,7 +3,7 @@
 import { locale, t } from "../i18n";
 import { ENGINE_NAMES, type EngineId } from "./engines";
 import { type HistoryEntry, type ResultKind, classify, engineOf } from "./history";
-import type { AttributionSchedule } from "./schedule";
+import { type AttributionSchedule, scheduleLines } from "./schedule";
 
 export type AttributionTone = "ok" | "warn" | "bad" | "idle";
 export type AttributionKind = ResultKind | "scheduled";
@@ -55,7 +55,7 @@ function nextScheduleFor(schedules: readonly AttributionSchedule[], agent: strin
   for (const s of schedules) {
     if (!s.enabled) continue;
     if (model !== undefined && s.model !== model) continue;
-    if (!s.targets.some((x) => x.agent === agent && x.provider === provider)) continue;
+    if (!scheduleLines(s).some((x) => x.agent === agent && x.provider === provider)) continue;
     if (!best || (s.nextRunAt ?? Infinity) < (best.nextRunAt ?? Infinity)) best = s;
   }
   return best;

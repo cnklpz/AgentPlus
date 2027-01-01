@@ -30,7 +30,7 @@ import { attributionScheduler } from "./scheduler";
 
 const line = (provider: string): ScheduleTarget => ({ agent: "codex", provider, providerName: provider });
 
-async function run(over: Partial<AttributionSchedule>, during?: () => Promise<unknown>) {
+async function run(over: Partial<AttributionSchedule>, during?: () => Promise<unknown>, blocked?: string) {
   mock.during = during;
   let stored: unknown[] = [{
     v: SCHEDULE_VERSION, id: "s", name: "", enabled: true, model: "good", targets: [line("main")], mode: "modeltrace", runs: 3,
@@ -38,7 +38,7 @@ async function run(over: Partial<AttributionSchedule>, during?: () => Promise<un
   }];
   vi.spyOn(api, "attributionSchedules").mockImplementation(async () => stored);
   vi.spyOn(api, "attributionScheduleSave").mockImplementation(async (e) => (stored = [{ ...e, updatedAt: 2 }]));
-  vi.spyOn(api, "attributionTarget").mockImplementation(async (agent, provider, model) => ({ agent, provider, model, blocked: null }) as unknown as AttributionTarget);
+  vi.spyOn(api, "attributionTarget").mockImplementation(async (agent, provider, model) => ({ agent, provider, model, blocked: provider === blocked ? { message: "no key" } : null }) as unknown as AttributionTarget);
   const use = vi.fn(async () => true);
   const notify = vi.fn();
   attributionScheduler.setLineHost({ open: () => ({ current: async () => "main", use }), notify });
@@ -64,6 +64,14 @@ describe("scheduled runs", () => {
     expect(saved.failover?.backups).toHaveLength(2);
   });
 
+  it("test the backups each time, also while the main line matches", async () => {
+    mock.answers = { main: "good", b1: "other", b2: "good" };
+    const { use, saved } = await run({ failover: { backups: [line("b1"), line("b2")] } });
+    expect(saved.lastRun?.targets.map((x) => [x.provider, x.results[0].kind])).toEqual([["main", "match"], ["b1", "mismatch"], ["b2", "match"]]);
+    expect(use).not.toHaveBeenCalled();
+    expect(saved.lastRun?.failover).toBeUndefined();
+  });
+
   it("test every provider and switch nothing without failover", async () => {
     mock.answers = { main: "other", b1: "good" };
     const { use, saved } = await run({ targets: [line("main"), line("b1")] });
@@ -74,10 +82,7 @@ describe("scheduled runs", () => {
 
   it("skip a blocked backup", async () => {
     mock.answers = { main: "other", b2: "good" };
-    const { use, saved } = await run({ failover: { backups: [line("b1"), line("b2")] } }, async () => {
-      vi.mocked(api.attributionTarget).mockImplementation(async (agent, provider, model) =>
-        ({ agent, provider, model, blocked: provider === "b1" ? { message: "no key" } : null }) as unknown as AttributionTarget);
-    });
+    const { use, saved } = await run({ failover: { backups: [line("b1"), line("b2")] } }, undefined, "b1");
     expect(use.mock.calls).toEqual([[line("main"), line("b2")]]);
     expect(saved.lastRun?.targets.find((x) => x.provider === "b1")?.outcome).toBe("blocked");
   });
