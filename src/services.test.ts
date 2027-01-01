@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { AgentState, GatewayRouteView, LibEntry, SyncSuggestion } from "./api";
 import type { Draft } from "./draft";
 import {
-  API_LABEL, GATEWAY_KEY, type Group, type Station, type Use, agentLabel, apiFor, findRoute, freeAgents, gatewayCapable, gatewayEntry, gatewayUses, gatewayPoolBase, gatewayPoolIds,
-  gatewayRouteId, groupKey, hostKey, importKey, importMatches, keySource, movedHost, isGatewayHost, liveUses, mergeReplaced, movedGatewayUrl, newRouteId, orphanImports, plainRoute, removable, routesOnLibs, splitStations, stationDeletePlan, syncSuggestionId,
+  API_LABEL, GATEWAY_KEY, type Group, type Station, type Use, agentLabel, apiFor, exportSources, findRoute, freeAgents, gatewayCapable, gatewayEntry, gatewayUses, gatewayPoolBase, gatewayPoolIds,
+  gatewayRouteId, groupKey, hostKey, importKey, importMatches, importRoute, keySource, movedHost, isGatewayHost, liveUses, mergeReplaced, movedGatewayUrl, newRouteId, orphanImports, plainRoute, removable, routesOnLibs, splitStations, stationDeletePlan, syncSuggestionId,
   syncSuggestionIds, tripped, useKey,
 } from "./services";
 
@@ -83,6 +83,13 @@ describe("importMatches", () => {
     const none = g(url, "responses", null);
     const r = importMatches(stations(b, none, g(url, "chat", "a"), g(`${url}/x`, "responses", "c")), url, "responses", "a");
     expect(r).toEqual({ same: null, others: [b, none] });
+  });
+  it("matches Claude Code's addresses, kept without /v1", () => {
+    const bare = g("https://relay.example.com", "anthropic", "a");
+    expect(importMatches(stations(bare), url, "anthropic", "a")).toEqual({ same: bare, others: [] });
+    expect(importMatches(stations(bare), url, "anthropic", "b")).toEqual({ same: null, others: [bare] });
+    const chat = g("https://relay.example.com", "chat", "a");
+    expect(importMatches(stations(chat), url, "chat", "a")).toEqual({ same: null, others: [] });
   });
   it("skips groups that are only being removed", () => {
     const gone = g(url, "responses", "a", { lib: null, uses: [{ state: "removing" } as Use] });
@@ -410,4 +417,32 @@ describe("hub deletes", () => {
   it("orphanImports: ignores a use whose draft op is gone", () => {
     expect(orphanImports([group([adding(claude, "k")])], {}, [], ["l1"])).toEqual([]);
   });
+});
+
+describe("exportSources", () => {
+  const use = (id: string, p: object): Use => ({ agent: { id: "codex" }, p: { id, baseUrl: "https://r.example/v1", hasKey: true, ...p }, state: "on", models: 0 }) as unknown as Use;
+  const grp = (name: string, lib: LibEntry | null, uses: Use[]): Group => ({ key: name, name, baseUrl: "https://r.example/v1", api: "responses", keyFp: null, keyHint: "••••1234", lib, uses });
+  const stn = (...groups: Group[]): Station => ({ key: "r.example", name: "R", host: "r.example", baseUrl: null, builtin: false, groups });
+
+  it("exports the library entry, else an applied agent entry", () => {
+    const lib = { id: "lib-r", hasKey: false } as LibEntry;
+    const out = exportSources(stn(grp("A", lib, [use("a", {})]), grp("B", null, [use("new", { isNew: true }), use("edited", { isEdited: true }), use("b", {})])));
+    expect(out.map((x) => [x.agent, x.provider, x.name, x.hasKey])).toEqual([["library", "lib-r", "A", false], ["codex", "b", "B", true]]);
+  });
+  it("leaves out groups that aren't applied yet", () => {
+    expect(exportSources(stn(grp("A", null, [use("new", { isNew: true }), { ...use("x", {}), p: null }])))).toEqual([]);
+  });
+});
+
+describe("importRoute", () => {
+  it.each([
+    ["codex", "responses", "agent"],
+    ["codex", "chat", "library"],
+    ["claude", "anthropic", "agent"],
+    ["opencode", "anthropic", "agent"],
+    ["opencode", "gemini", "none"],
+    ["codex", "gemini", "none"],
+    ["gemini", "gemini", "agent"],
+    ["gemini", "chat", "library"],
+  ] as const)("%s, %s → %s", (agent, api, to) => expect(importRoute(agent, api)).toBe(to));
 });

@@ -4,8 +4,8 @@ import type en from "../en/providersHub";
 const zh: typeof en = {
   intro: "按服务地址归为中转站，模型在各 Agent 的「模型列表」里设置。当前环境：{env}",
   testLatency: "测试延迟",
-  importLink: "链接导入",
-  importLinkHint: "从 agentplus:// 或 ccswitch:// 链接添加供应商",
+  importLink: "导入",
+  importLinkHint: "从导出的文件，或 agentplus:// / ccswitch:// 链接添加供应商",
   filterAll: "全部",
   filterUsed: "已接入",
   filterIdle: "未使用",

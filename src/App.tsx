@@ -20,7 +20,8 @@ import { ProviderDialog, type ProviderSave } from "./components/ProviderDialog";
 import { ProvidersHub } from "./components/ProvidersHub";
 import { HubAside } from "./components/HubAside";
 import { ServiceDetail } from "./components/ServiceDetail";
-import { ImportLinkDialog } from "./components/ImportLink";
+import { ImportLinkDialog, linkIn } from "./components/ImportLink";
+import { ExportProviderDialog } from "./components/ExportProvider";
 import { type ServiceSave, ServiceDialog } from "./components/ServiceDialog";
 import { EnvSwitch } from "./components/EnvSwitch";
 import { checkUpdate, forgetOptionalUpdate, takeJustUpdated, updateRequired, useUpdate } from "./updater";
@@ -32,8 +33,8 @@ import { type Prefs, applyPrefs, loadPrefs, savePrefs } from "./prefs";
 import { mergeOrder, sortByOrder } from "./order";
 import { t, tn, tSaved, useLang } from "./i18n";
 import {
-  API_LABEL, GATEWAY_KEY, type Group, type Station, type Use, apiFor, buildStations, cannotAdd, findRoute, gatewayEntry, gatewayPoolBase, gatewayPoolIds, gatewayRouteId, gatewayUses,
-  hostKey, importKey, importMatches, importOp, keySource, mergeReplaced, movedGatewayUrl, newRouteId, orphanImports, plainRoute, routesOnLibs, stationDeletePlan,
+  API_LABEL, type ExportSource, GATEWAY_KEY, type Group, type Station, type Use, apiFor, buildStations, cannotAdd, exportSources, findRoute, gatewayEntry, gatewayPoolBase, gatewayPoolIds, gatewayRouteId, gatewayUses,
+  hostKey, importKey, importMatches, importOp, importRoute, isGatewayHost, keySource, mergeReplaced, movedGatewayUrl, newRouteId, orphanImports, plainRoute, routesOnLibs, sameEndpoint, stationDeletePlan,
 } from "./services";
 import { type Page, Sidebar } from "./components/Sidebar";
 import { AgentMcpTab, McpPage } from "./components/McpPage";
@@ -54,7 +55,7 @@ import { ContextMenu, type MenuItem, editableOf, insertText, selectedIn } from "
 import { ProjectHead, ProjectList } from "./components/ProjectsPage";
 import { type CopyPick, CopyProviderDialog } from "./components/CopyProviderDialog";
 import { type RestartRun, RestartDialog, applyProgress, finishRun, newRun } from "./components/RestartDialog";
-import { useDismiss } from "./hooks";
+import { useDismiss, useLatest } from "./hooks";
 import { inTauri } from "./tauri";
 import { scrub, usePrivacy } from "./privacy";
 import { copyText, errText } from "./util";
@@ -749,6 +750,8 @@ export default function App() {
     setProjPath(null);
     setDialog(null);
     setHubDialog(undefined);
+    setLinkOpen(null);
+    setExporting(null);
     setCopyOpen(false);
     setPalette(false);
     setAttr(null);
@@ -1207,14 +1210,16 @@ export default function App() {
   // Import links (agentplus://, or ccswitch:// when taken over): each opens the add-provider
   // dialog filled in. The backend keeps them until they are taken here, so a link that
   // started the app waits for the agents to load.
-  const [linkOpen, setLinkOpen] = useState(false);
+  // The import dialog; `agent` = the page it was opened from, whose agent gets the provider.
+  const [linkOpen, setLinkOpen] = useState<{ agent: AgentState["id"] | null } | null>(null);
+  const [exporting, setExporting] = useState<ExportSource[] | null>(null);
   const importSeq = useRef(0);
   // An MCP link fills in the add-MCP dialog on the MCP page.
   const [mcpLink, setMcpLink] = useState<{ link: McpLink; n: number } | null>(null);
   const importRef = useRef((_i: ImportItem) => {});
   importRef.current = (item: ImportItem) => {
     const n = ++importSeq.current;
-    setLinkOpen(false);
+    setLinkOpen(null);
     setPalette(false);
     if (item.mcp) {
       if (!prefs.showMcp) {
@@ -1245,6 +1250,47 @@ export default function App() {
     // A provider the user already has is edited, not added again.
     const m = importMatches(stations, r.baseUrl, r.api, r.keyFp);
     setHubDialog({ group: m.same, imported: r, others: m.others, n });
+  };
+  /** An import started from an agent (its page or its menu): added to that agent, unless it can't take it. */
+  const importInto = useLatest((item: ImportItem, agent: AgentState["id"] | null) => {
+    const r = item.request;
+    const a = agent === st?.id ? st : shown.find((x) => x.id === agent);
+    if (!r || !a || a.readonly || a.accountOnly) return importRef.current(item);
+    const id: AgentId = isProjectId(a.id) ? "opencode" : a.id;
+    const route = importRoute(id, r.api);
+    setLinkOpen(null);
+    if (route === "none") {
+      flash(t("app.importNoGemini", { agent: a.name }), true);
+      return;
+    }
+    // Needs converting: the library's dialog, which offers the gateway for it.
+    if (route === "library") return importRef.current({ ...item, request: { ...r, agent: id } });
+    if (page || a.id !== st?.id) openAgent(id);
+    setTabs((m) => ({ ...m, [a.id]: "prov" }));
+    const same = viewProviders(a, drafts[a.id] ?? {}).find((p) => p.editable && !p.isDeleted && p.baseUrl && sameEndpoint(p, r));
+    if (same) {
+      setPicked((m) => ({ ...m, [a.id]: same.id }));
+      flash(t("app.importExists", { agent: a.name, name: same.name }));
+      return;
+    }
+    setHubDialog(undefined);
+    setDialog({ editing: null, imported: r, n: ++importSeq.current });
+  });
+  /** "Paste provider": imports the link on the clipboard; asks for it when the clipboard can't be read. */
+  const pasteProvider = async (agent: AgentState["id"] | null) => {
+    let text: string;
+    try {
+      text = await navigator.clipboard.readText();
+    } catch {
+      if (activeScope()) setLinkOpen({ agent });
+      return;
+    }
+    try {
+      const item = await api.parseImportLink(linkIn(text));
+      if (activeScope()) importInto.current(item, agent);
+    } catch (e) {
+      flash(t("app.importFailed", { err: errText(e) }), true);
+    }
   };
   useEffect(() => {
     if (!inTauri || !agentsReady) return;
@@ -1429,6 +1475,12 @@ export default function App() {
   /** Add-group dialog inside a station (its name and first address suggested). */
   const addGroupIn = (s: Station) => setHubDialog({ group: null, prefill: { name: `${s.name} — `, baseUrl: s.groups[0]?.baseUrl ?? "", station: s.name } });
 
+  /** Paste / import a provider, into `a` or (null) the provider library. */
+  const importItems = (a: AgentState | null): MenuItem[] => (a && (a.readonly || a.accountOnly) ? [] : [
+    { label: t("app.pasteProvider"), icon: <Icon.plus size={13} />, disabled: busy, action: () => { void pasteProvider(a?.id ?? null); } },
+    { label: t("app.importProvider"), icon: <Icon.download size={13} />, disabled: busy, action: () => setLinkOpen({ agent: a?.id ?? null }) },
+  ]);
+
   /** Actions for the thing that was right-clicked (agent, provider, model, station, forward, session). */
   const contextItems = (target: Element): MenuItem[] => {
     const el = target.closest("[data-ctx]");
@@ -1443,6 +1495,8 @@ export default function App() {
           { label: t("app.openAgent", { name: a.name }), icon: <AgentIcon id={a.id} size={14} />, action: () => openAgent(a.id) },
           ...(a.restartable ? [{ label: t(a.running ? "common.restartAgent" : "common.startAgent", { name: a.name }), icon: a.running ? <Icon.refresh size={13} /> : <Icon.play size={13} />, disabled: !!restarting, action: () => { restartAsked(a); } }] : []),
           { label: t("common.openConfigDir"), icon: <Icon.folder size={13} />, action: () => attempt(api.openConfigDir(a.id)) },
+          "sep",
+          ...importItems(a),
           ...(n ? [
             "sep" as const,
             { label: tn("app.applyAgentChanges", n, { name: a.name }), icon: <Icon.check size={13} />, disabled: busy, action: () => { applyAgents([a.id]); } },
@@ -1474,6 +1528,16 @@ export default function App() {
           ...(p.convertible && !p.isEdited ? [{ label: t("app.convertMenu"), icon: <Icon.edit size={12} />, disabled: st.readonly || !p.probeUrl, note: p.probeUrl ? undefined : t("app.convertNoUrl"), action: () => convertProvider(p) }] : []),
           ...(p.convertible && p.isEdited ? [{ label: t("app.undoConvert"), icon: <Icon.back size={12} />, action: () => setDraft(withOp(draft, keys.upsertProvider(p.id), null)) }] : []),
           ...(p.models.length ? [{ label: t("common.viewModels"), action: () => showModels(st.id, p.id) }] : []),
+          ...(p.baseUrl ? (() => {
+            const gw = isGatewayHost(hostKey(p.baseUrl), gatewayHosts);
+            const pending = !!(p.isNew || p.isEdited);
+            return [{
+              label: t("app.exportMenu"), icon: <Icon.external size={13} />, disabled: gw || pending, note: gw ? t("app.exportGateway") : pending ? t("app.exportPending") : undefined,
+              action: () => setExporting([{ agent: st.id, provider: p.id, name: p.name, baseUrl: p.baseUrl!, api: p.api, hasKey: p.hasKey, keyHint: p.keyHint }]),
+            }];
+          })() : []),
+          "sep",
+          ...importItems(st),
           ...(p.editable && !p.isNew && !p.isDeleted ? ["sep" as const, { label: t("app.deleteProviderMenu"), icon: <Icon.trash size={12} />, danger: true, disabled: st.readonly || isCur, note: isCur && !st.readonly ? t("common.deleteInUse") : undefined, action: () => { askDeleteProvider(p); } }] : []),
           ...(p.isNew || p.isDeleted ? ["sep" as const, { label: t(p.isNew ? "common.undoAdd" : "common.undoDelete"), icon: <Icon.back size={12} />, action: () => undoProvider(p) }] : []),
           "sep",
@@ -1528,6 +1592,14 @@ export default function App() {
         return [
           { label: t("app.viewDetails"), action: () => setHubSel(stn.key) },
           ...(!stn.builtin ? [{ label: t("app.addGroupMenu"), icon: <Icon.plus size={12} />, action: () => addGroupIn(stn) }] : []),
+          ...(!stn.builtin ? (() => {
+            const gw = isGatewayHost(stn.key, gatewayHosts);
+            const sources = gw ? [] : exportSources(stn);
+            return [{
+              label: t("app.exportMenu"), icon: <Icon.external size={13} />, disabled: !sources.length, note: gw ? t("app.exportGateway") : sources.length ? undefined : t("app.exportPending"),
+              action: () => setExporting(sources),
+            }];
+          })() : []),
           ...(!stn.builtin ? (() => {
             const why = stationUndeletable(stn);
             return ["sep" as const, { label: t("app.deleteProviderMenu"), icon: <Icon.trash size={12} />, danger: true, disabled: !!why, note: why ?? undefined, action: () => { askDeleteStation(stn); } }];
@@ -1587,6 +1659,8 @@ export default function App() {
     // Right-clicked something specific (text, input, card, URL…): show only its actions,
     // the app-wide items below are for right-clicking empty space.
     if (items.length) return items;
+    if (page === "providers") items.push(...importItems(null), "sep");
+    else if (!page && st) items.push(...importItems(st), "sep");
     items.push(
       { label: t("app.searchMenu"), hint: shortcut("K"), icon: <Icon.search size={13} />, action: () => setPalette(true) },
       { label: t("app.reloadConfig"), hint: "F5", icon: <Icon.refresh size={13} />, action: refreshAll },
@@ -1668,7 +1742,7 @@ export default function App() {
             selected={hubSel}
             onSelect={setHubSel}
             onAdd={() => setHubDialog({ group: null })}
-            onImportLink={() => setLinkOpen(true)}
+            onImportLink={() => setLinkOpen({ agent: null })}
             onTestAll={() => testHub(true)}
             onTestOne={testOne}
             onAttribution={() => {
@@ -1899,7 +1973,8 @@ export default function App() {
           />
         );
       })()}
-      {linkOpen && <ImportLinkDialog onImport={(r) => importRef.current(r)} onClose={() => setLinkOpen(false)} />}
+      {linkOpen && <ImportLinkDialog onImport={(r) => importInto.current(r, linkOpen.agent)} onClose={() => setLinkOpen(null)} />}
+      {exporting && <ExportProviderDialog sources={exporting} flash={flash} onClose={() => setExporting(null)} />}
       {envAsk && (
         <PendingDialog
           title={t("app.beforeSwitch", { env: envs.find((e) => e.id === envAsk)?.label ?? envAsk })}

@@ -38,6 +38,7 @@ import providerCard from "./providerCard";
 import providerDetail from "./providerDetail";
 import copyProviderDialog from "./copyProviderDialog";
 import importLink from "./importLink";
+import exportProvider from "./exportProvider";
 import commandPalette from "./commandPalette";
 import sidebar from "./sidebar";
 import aside from "./aside";
@@ -90,6 +91,7 @@ export default {
   providerDetail,
   copyProviderDialog,
   importLink,
+  exportProvider,
   commandPalette,
   sidebar,
   aside,

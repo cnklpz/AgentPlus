@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api";
 import type { Group, Use } from "../services";
-import { fetchServiceModels } from "./ServiceDialog";
+import { fetchServiceModels, needsGateway } from "./ServiceDialog";
 
 const url = "https://relay.example/v1";
 const models = ["model-a", "model-b"];
@@ -72,4 +72,11 @@ describe("fetchServiceModels", () => {
     expect(api.fetchModelsUrl).toHaveBeenCalledWith(url, sent, "responses");
     expect(api.fetchModelsLib).not.toHaveBeenCalled();
   });
+});
+
+describe("needsGateway", () => {
+  it.each([
+    ["codex", "chat", true], ["claude", "responses", true], ["codex", "responses", false],
+    ["opencode", "chat", false], ["gemini", "chat", false], ["codex", "gemini", false],
+  ] as const)("%s, %s → %s", (agent, api, yes) => expect(needsGateway(agent, api)).toBe(yes));
 });

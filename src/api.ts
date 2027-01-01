@@ -1223,6 +1223,15 @@ export interface ImportRequest {
   source: "agentplus" | "ccswitch";
 }
 
+/** A provider exported as an `agentplus://` import link. */
+export interface ProviderExport {
+  link: string;
+  /** Whether the link carries the API key. */
+  hasKey: boolean;
+  /** Models in the link. */
+  models: number;
+}
+
 /** What an MCP import link (`resource=mcp`) adds: servers for the add-MCP dialog. */
 export interface McpLink {
   servers: McpInput[];
@@ -1442,6 +1451,10 @@ const real = {
   /** Import links that came in since the last call (the backend keeps them until then). */
   takeImports: () => invoke<ImportItem[]>("take_imports"),
   parseImportLink: (link: string) => invoke<ImportItem>("parse_import_link", { link }),
+  /** An applied provider (an agent's, or agent "library"'s) as an import link. */
+  exportProvider: (agent: string, provider: string, withKey: boolean) => invoke<ProviderExport>("export_provider", { agent, provider, withKey }),
+  /** Asks where to save an exported link; the message to show, or null when cancelled. */
+  saveProviderExport: (name: string, link: string) => invoke<string | null>("save_provider_export", { name, link }),
   ccswitchLink: () => invoke<LinkHandler>("ccswitch_link_status"),
   setCcswitchLink: (on: boolean) => invoke<LinkHandler>("set_ccswitch_link", { on }),
   /** A newer release, or null when this is the latest. */
@@ -2081,13 +2094,26 @@ const demo: typeof real = {
     if (!/^(agentplus|ccswitch):$/i.test(u.protocol) || !endpoint) throw new Error(l("(Demo) This isn't an import link", "（演示）这不是导入链接"));
     const agent = (["claude", "codex", "gemini", "opencode", "openclaw", "hermes"].includes(app ?? "") ? app : null) as AgentId | null;
     const apiKey = q("apiKey") ?? "";
+    const own = /^agentplus:$/i.test(u.protocol);
     return { mcp: null, error: null, request: {
       name: q("name") ?? new URL(endpoint).host, baseUrl: endpoint, apiKey, keyFp: apiKey ? "fp-" + apiKey.slice(-6) : null,
-      api: agent === "claude" ? "anthropic" : agent === "codex" ? "responses" : agent === "gemini" ? "gemini" : "chat",
-      models: [...new Set(["model", "sonnetModel", "opusModel", "haikuModel"].map(q).filter((m): m is string => !!m))],
+      api: (own ? (q("api") as ApiKind | null) : null) ?? (agent === "claude" ? "anthropic" : agent === "codex" ? "responses" : agent === "gemini" ? "gemini" : "chat"),
+      models: [...new Set([...(own ? q("models")?.split(",") ?? [] : []), ...["model", "sonnetModel", "opusModel", "haikuModel"].map(q)].filter((m): m is string => !!m))],
       agent, homepage: q("homepage"), source: u.protocol.toLowerCase().startsWith("ccswitch") ? "ccswitch" : "agentplus",
     } };
   },
+  exportProvider: async (agent, provider, withKey) => {
+    const e = demoLib.find((x) => x.id === provider);
+    const p = agent === "library" ? undefined : (await demoAgent(agent as AgentId)).providers.find((x) => x.id === provider);
+    const src = agent === "library" ? e && { ...e, app: null } : p && { ...p, models: p.models.filter((m) => m.visible).map((m) => m.id), app: agent };
+    if (!src?.baseUrl) throw new Error(l("(Demo) Provider not found", "（演示）找不到供应商"));
+    const q = new URLSearchParams({ resource: "provider", name: src.name, endpoint: src.baseUrl, api: src.api });
+    if (src.app) q.set("app", src.app);
+    if (withKey && src.hasKey) q.set("apiKey", "sk-demo");
+    if (src.models.length) q.set("models", src.models.join(","));
+    return { link: `agentplus://v1/import?${q}`, hasKey: withKey && src.hasKey, models: src.models.length };
+  },
+  saveProviderExport: async (name) => l(`(Demo) Provider exported to ~\\Documents\\AgentPlus-${name}.txt`, `（演示）供应商已导出到 ~\\Documents\\AgentPlus-${name}.txt`),
   ccswitchLink: async () => ({ ...demoLinks }),
   setCcswitchLink: async (on) => { Object.assign(demoLinks, { on, other: on ? null : "CC Switch.exe" }); return { ...demoLinks }; },
   logInfo: async () => ({ ...demoLog }),

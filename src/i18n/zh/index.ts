@@ -39,6 +39,7 @@ import providerCard from "./providerCard";
 import providerDetail from "./providerDetail";
 import copyProviderDialog from "./copyProviderDialog";
 import importLink from "./importLink";
+import exportProvider from "./exportProvider";
 import commandPalette from "./commandPalette";
 import sidebar from "./sidebar";
 import aside from "./aside";
@@ -91,6 +92,7 @@ const zh: typeof en = {
   providerDetail,
   copyProviderDialog,
   importLink,
+  exportProvider,
   commandPalette,
   sidebar,
   aside,

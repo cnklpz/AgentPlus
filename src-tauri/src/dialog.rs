@@ -55,5 +55,5 @@ end run";
 
 #[cfg(not(any(windows, target_os = "macos")))]
 pub fn save_txt(_owner: isize, _title: &str, _file_name: &str) -> Result<Option<PathBuf>> {
-    anyhow::bail!("{}", crate::i18n::l("Saving files isn't supported on this system. Copy the key instead", "当前系统不支持保存文件，请改用复制"))
+    anyhow::bail!("{}", crate::i18n::l("Saving files isn't supported on this system. Use Copy instead", "当前系统不支持保存文件，请改用复制"))
 }

@@ -95,13 +95,24 @@ export function groupKey(baseUrl: string, api: string, keyFp: string | null): st
   return `${normUrl(baseUrl)}|${api}|${keyFp ?? ""}`;
 }
 
+/** `groupKey` for finding an imported provider among the ones here. Claude Code's entries are
+ *  kept without the "/v1" that exports of them (and other agents) carry. */
+function endpointKey(x: { baseUrl: string | null; api: string; keyFp: string | null }): string {
+  const url = normUrl(x.baseUrl ?? "");
+  return groupKey(x.api === "anthropic" ? url.replace(/\/v1$/, "") : url, x.api, x.keyFp);
+}
+
+/** Same address, protocol and key. */
+export function sameEndpoint(a: Parameters<typeof endpointKey>[0], b: Parameters<typeof endpointKey>[0]): boolean {
+  return endpointKey(a) === endpointKey(b);
+}
+
 /** Groups an import link meets: the one it already is (same address, protocol and key), else those at its address and protocol with another key. */
 export function importMatches(stations: Station[], baseUrl: string, api: string, keyFp: string | null): { same: Group | null; others: Group[] } {
   // A group only being removed doesn't count.
   const all = stations.flatMap((s) => s.groups).filter((g) => g.lib || liveUses(g).length);
-  const same = all.find((g) => g.key === groupKey(baseUrl, api, keyFp)) ?? null;
-  const addr = groupKey(baseUrl, api, null);
-  return { same, others: same ? [] : all.filter((g) => g.key.startsWith(addr)) };
+  const same = all.find((g) => g.key === groupKey(baseUrl, api, keyFp)) ?? all.find((g) => sameEndpoint(g, { baseUrl, api, keyFp })) ?? null;
+  return { same, others: same ? [] : all.filter((g) => sameEndpoint({ ...g, keyFp: null }, { baseUrl, api, keyFp: null })) };
 }
 
 /** "OpenCode Zen — Responses" → "OpenCode Zen" */
@@ -396,6 +407,36 @@ export function importSource(g: Group): { fromAgent: string; provider: string } 
   if (g.lib) return { fromAgent: "library", provider: g.lib.id };
   const u = g.uses.find((x) => x.p && !x.p.isNew && x.p.editable && x.p.baseUrl);
   return u ? { fromAgent: u.agent.id, provider: u.p!.id } : null;
+}
+
+/** An applied provider the export dialog can export (`agent` may be "library"). */
+export interface ExportSource {
+  agent: string;
+  provider: string;
+  name: string;
+  baseUrl: string;
+  api: ApiKind;
+  hasKey: boolean;
+  keyHint: string | null;
+}
+
+/** What a station can export, one per group. The backend exports what is applied, so a group
+ *  that only exists in pending changes is left out. */
+export function exportSources(s: Station): ExportSource[] {
+  return s.groups.flatMap((g): ExportSource[] => {
+    const base = { name: g.name, baseUrl: g.baseUrl, api: g.api, keyHint: g.keyHint };
+    if (g.lib) return [{ ...base, agent: "library", provider: g.lib.id, hasKey: g.lib.hasKey }];
+    const u = g.uses.find((x) => x.p && x.p.baseUrl && !x.p.isNew && !x.p.isEdited);
+    return u ? [{ ...base, agent: u.agent.id, provider: u.p!.id, hasKey: u.p!.hasKey }] : [];
+  });
+}
+
+/** Where a provider imported on an agent's page goes: that agent's own dialog ("agent"), the
+ *  provider library's ("library": the agent needs it converted by the gateway), or nowhere. */
+export function importRoute(agent: AgentId, api: ApiKind): "agent" | "library" | "none" {
+  const only = ONLY_API[agent];
+  if (only ? only === api : api !== "gemini") return "agent";
+  return api === "gemini" ? "none" : "library";
 }
 
 /** Agents that accept only one protocol; everything else takes all three. */

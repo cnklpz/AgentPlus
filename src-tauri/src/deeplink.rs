@@ -30,6 +30,11 @@ pub const CCSWITCH: &str = "ccswitch";
 /// Longer than any real link (a base64 config included); anything bigger is ignored.
 const MAX_LINK: usize = 64 * 1024;
 
+/// At most this many models per link. Our own links come from exports, which carry a
+/// provider's whole list.
+const MAX_MODELS: usize = 100;
+const MAX_MODELS_OWN: usize = 1000;
+
 /// What a link asks to add: the add-provider dialog starts out with this.
 #[derive(Serialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -224,12 +229,13 @@ fn provider(url: &url::Url, source: String) -> Result<ImportRequest> {
         bail!("{}", l("The link's API key isn't valid", "链接里的 API Key 无效"));
     }
 
+    let max_models = if source == SCHEME { MAX_MODELS_OWN } else { MAX_MODELS };
     let mut models: Vec<String> = vec![];
     let listed: Vec<String> = q("models").filter(|_| source == SCHEME).map(|m| m.split(',').map(str::to_string).collect()).unwrap_or_default();
     let named = ["model", "sonnetModel", "opusModel", "haikuModel"].iter().filter_map(|k| q(k));
     for m in listed.into_iter().chain(named).chain(from_config.models) {
         let m = m.trim();
-        if !m.is_empty() && m.len() <= 200 && !m.chars().any(char::is_control) && !models.iter().any(|x| x == m) && models.len() < 100 {
+        if !m.is_empty() && m.len() <= 200 && !m.chars().any(char::is_control) && !models.iter().any(|x| x == m) && models.len() < max_models {
             models.push(m.to_string());
         }
     }
@@ -293,6 +299,115 @@ fn decode_base64(s: &str) -> Option<String> {
     let s = s.trim().replace(' ', "+");
     let bytes = [STANDARD, STANDARD_NO_PAD, URL_SAFE, URL_SAFE_NO_PAD].iter().find_map(|e| e.decode(&s).ok())?;
     String::from_utf8(bytes).ok()
+}
+
+// ---------------------------------------------------------------- Export
+
+/// A provider as an import link, for another AgentPlus (the export dialog copies or saves it).
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderExport {
+    pub link: String,
+    /// Whether the link carries the API key.
+    pub has_key: bool,
+    /// Models in the link.
+    pub models: usize,
+}
+
+/// What an exported link says.
+struct Exported<'a> {
+    name: &'a str,
+    base_url: &'a str,
+    api: &'a str,
+    key: Option<&'a str>,
+    models: &'a [String],
+    agent: Option<&'a str>,
+}
+
+/// Builds the link and reads it back, so nothing is exported that the importer would refuse or
+/// read differently.
+fn build_link(e: &Exported) -> Result<ProviderExport> {
+    if !APIS.contains(&e.api) {
+        let api = e.api;
+        bail!("{}", tr!("Providers using the {api} API can't be exported", "使用 {api} 接口的供应商不能导出"));
+    }
+    let mut url = url::Url::parse(&format!("{SCHEME}://v1/import"))?;
+    {
+        let mut q = url.query_pairs_mut();
+        q.append_pair("resource", "provider").append_pair("name", e.name).append_pair("endpoint", e.base_url).append_pair("api", e.api);
+        if let Some(a) = e.agent {
+            q.append_pair("app", a);
+        }
+        if let Some(k) = e.key {
+            q.append_pair("apiKey", k);
+        }
+    }
+    // `models` is comma-separated: an id with a comma in it can't be carried. The list stops
+    // where the link would get too long to import.
+    let encoded = |m: &str| url::form_urlencoded::byte_serialize(m.as_bytes()).map(str::len).sum::<usize>() + "%2C".len();
+    let mut room = MAX_LINK.saturating_sub(url.as_str().len() + "&models=".len());
+    let mut models: Vec<&str> = vec![];
+    for m in e.models.iter().map(|m| m.trim()).filter(|m| !m.is_empty() && !m.contains(',')).take(MAX_MODELS_OWN) {
+        let Some(left) = room.checked_sub(encoded(m)) else { break };
+        room = left;
+        models.push(m);
+    }
+    if !models.is_empty() {
+        url.query_pairs_mut().append_pair("models", &models.join(","));
+    }
+    let link = url.to_string();
+    let back = parse_link(&link)?.request.ok_or_else(|| anyhow!(l("This provider can't be exported", "这个供应商不能导出")))?;
+    if back.base_url != e.base_url.trim().trim_end_matches('/') || back.api_key != e.key.unwrap_or_default() {
+        bail!("{}", l("This provider's address or key can't be carried by an import link", "这个供应商的地址或密钥无法写进导入链接"));
+    }
+    Ok(ProviderExport { link, has_key: e.key.is_some(), models: back.models.len() })
+}
+
+/// Exports an applied provider (an agent's, or a library entry's under `library::FROM`).
+pub fn export(agent: &str, provider: &str, with_key: bool) -> Result<ProviderExport> {
+    let (base_url, key, api) = crate::adapters::provider_endpoint(agent, provider)?;
+    let key = key.map(|k| k.trim().to_string()).filter(|k| !k.is_empty());
+    // This PC's gateway, known by its key or its address: of no use anywhere else.
+    if key.as_deref().is_some_and(crate::gateway::keys::is_gateway_key) || is_gateway_url(&base_url, &crate::gateway::server::load_config()) {
+        bail!("{}", l("This provider goes through the local gateway on this device. Export the original one from the Providers page", "这个供应商走的是本机网关，换台设备用不了。请在「供应商」页导出原始供应商"));
+    }
+    let library = agent == crate::library::FROM;
+    let (name, models) = if library {
+        let e = crate::library::endpoint(provider)?;
+        (e.name, e.models)
+    } else {
+        let st = crate::adapters::state(agent)?;
+        let p = st.providers.into_iter().find(|p| p.id == provider).ok_or_else(|| crate::adapters::msg::no_provider(provider))?;
+        (p.name, p.models.into_iter().filter(|m| m.visible).map(|m| m.id).collect())
+    };
+    let app = (!library).then(|| crate::adapters::base_agent(agent));
+    build_link(&Exported { name: &name, base_url: &base_url, api: &api, key: key.as_deref().filter(|_| with_key), models: &models, agent: app })
+}
+
+/// Whether an address is this PC's gateway, at its port or one it used before.
+fn is_gateway_url(url: &str, c: &crate::gateway::server::Config) -> bool {
+    let Ok(u) = url::Url::parse(url) else { return false };
+    let port = u.port_or_known_default();
+    matches!(u.host_str(), Some("127.0.0.1" | "localhost" | "[::1]")) && port.is_some_and(|p| p == c.port || c.former_ports.contains(&p))
+}
+
+/// Saves an exported link into a text file the user picks. None when cancelled.
+pub fn save_export(owner: isize, name: &str, link: &str) -> Result<Option<String>> {
+    // Only ever writes a link the importer takes.
+    parse_link(link)?;
+    let Some(path) = crate::dialog::save_txt(owner, l("Export provider", "导出供应商"), &export_file_name(name))? else {
+        return Ok(None);
+    };
+    // Private like the store: it may hold the key.
+    crate::util::write_private_atomic(&path, format!("{link}\n").as_bytes())?;
+    Ok(Some(tr!("Provider exported to {}", "供应商已导出到 {}", crate::util::display_path(&path))))
+}
+
+/// "AgentPlus-<name>.txt", without characters file names can't have.
+fn export_file_name(name: &str) -> String {
+    let clean: String = name.chars().map(|c| if c.is_control() || r#"<>:"/\|?*"#.contains(c) { '-' } else { c }).take(60).collect();
+    let clean = clean.trim().trim_matches('.');
+    format!("AgentPlus-{}.txt", if clean.is_empty() { "provider" } else { clean })
 }
 
 // ---------------------------------------------------------------- Inbox
@@ -589,6 +704,77 @@ mod tests {
         assert_eq!(err("ccswitch://v1/import?resource=mcp&apps=claude"), "链接里没有 MCP 配置");
         assert_eq!(err(&format!("ccswitch://v1/import?resource=mcp&apps=claude&config={}", b64(r#"{"command":"x"}"#))), "读不了链接里的 MCP 配置");
         assert_eq!(err(&format!("ccswitch://v1/import?resource=mcp&apps=claude&config={}", b64(r#"{"mcpServers":{"x":{"type":"http","url":"file:///etc"}}}"#))), "链接里的 MCP 服务器「x」不完整");
+    }
+
+    fn exported<'a>(base_url: &'a str, key: Option<&'a str>, models: &'a [String]) -> Exported<'a> {
+        Exported { name: "我的 Relay & Co", base_url, api: "responses", key, models, agent: Some("codex") }
+    }
+
+    #[test]
+    fn exported_links_import_as_they_were() {
+        let models: Vec<String> = ["gpt-5.5", "org/m:free", "a,b", "模型"].map(String::from).to_vec();
+        let x = build_link(&exported("https://r.example.com/v1/?a=1&b=2", Some("sk-a+b/c=&#%"), &models)).unwrap();
+        let r = parse(&x.link).unwrap();
+        assert_eq!((r.name.as_str(), r.base_url.as_str()), ("我的 Relay & Co", "https://r.example.com/v1/?a=1&b=2"));
+        assert_eq!((r.api.as_str(), r.api_key.as_str(), r.agent.as_deref()), ("responses", "sk-a+b/c=&#%", Some("codex")));
+        // An id with a comma would come back as two models: left out.
+        assert_eq!(r.models, ["gpt-5.5", "org/m:free", "模型"]);
+        assert_eq!((x.has_key, x.models), (true, 3));
+        let x = build_link(&exported("https://r.example.com/v1/", None, &[])).unwrap();
+        assert!(!x.has_key && !x.link.contains("apiKey") && !x.link.contains("models"));
+        assert_eq!(parse(&x.link).unwrap().base_url, "https://r.example.com/v1");
+    }
+
+    #[test]
+    fn a_long_model_list_still_fits_an_exported_link() {
+        let many: Vec<String> = (0..300).map(|i| format!("model-{i}")).collect();
+        assert_eq!(build_link(&exported("https://r.example.com", None, &many)).unwrap().models, 300);
+        let huge: Vec<String> = (0..900).map(|i| format!("{}{i}", "模".repeat(30))).collect();
+        let x = build_link(&exported("https://r.example.com", Some("k"), &huge)).unwrap();
+        assert!(x.link.len() <= MAX_LINK && x.models > 100 && x.models < 900, "{} {}", x.link.len(), x.models);
+    }
+
+    #[test]
+    fn refuses_to_export_what_cant_be_imported() {
+        assert!(build_link(&exported("https://a.example.com,https://b.example.com", None, &[])).is_err());
+        assert!(build_link(&exported("file:///etc", None, &[])).is_err());
+        assert!(build_link(&exported("https://a.example.com", Some("a b"), &[])).is_err());
+        assert!(build_link(&Exported { api: "bedrock-converse", ..exported("https://a.example.com", None, &[]) }).is_err());
+    }
+
+    #[test]
+    fn exports_library_and_agent_providers() {
+        let _h = crate::util::TestHome::new("deeplink-export");
+        let save = |name: &str, key: &str| {
+            crate::library::save(crate::library::LibInput { id: None, name: name.into(), base_url: "https://r.example.com/v1".into(), api: "chat".into(), api_key: Some(key.into()), models: Some(vec!["m".into()]), adopt_from: None }).unwrap().id
+        };
+        let id = save("Relay", "sk-lib");
+        let r = parse(&export(crate::library::FROM, &id, true).unwrap().link).unwrap();
+        assert_eq!((r.name.as_str(), r.api_key.as_str(), r.api.as_str(), r.agent, r.models), ("Relay", "sk-lib", "chat", None, vec!["m".to_string()]));
+        assert!(!export(crate::library::FROM, &id, false).unwrap().link.contains("sk-lib"));
+        // The gateway's own key never leaves this PC.
+        let gw = save("Gateway", &crate::gateway::keys::for_agent("claude").unwrap());
+        assert!(export(crate::library::FROM, &gw, true).is_err());
+        assert!(export(crate::library::FROM, &gw, false).is_err());
+        assert!(export(crate::library::FROM, "gone", true).is_err());
+        let c = crate::gateway::server::Config { port: 18650, former_ports: vec![18651], ..Default::default() };
+        for (url, gw) in [("http://127.0.0.1:18650/v1", true), ("http://localhost:18651/r/v1", true), ("http://127.0.0.1:11434/v1", false), ("https://r.example.com:18650/v1", false)] {
+            assert_eq!(is_gateway_url(url, &c), gw, "{url}");
+        }
+
+        let p = crate::model::ProviderInput { id: None, name: "Mine".into(), base_url: "https://a.example.com".into(), api: "anthropic".into(), api_key: Some("sk-agent".into()), models: vec![], key_from_library: None, key_from_sync: None, official_auth: None };
+        crate::adapters::plan("claude", &[crate::model::Op::UpsertProvider { provider: p }], false).unwrap();
+        let r = parse(&export("claude", "mine", true).unwrap().link).unwrap();
+        assert_eq!((r.name.as_str(), r.api_key.as_str(), r.api.as_str(), r.agent.as_deref()), ("Mine", "sk-agent", "anthropic", Some("claude")));
+        // Claude Code's entries are kept without /v1; the link carries what other agents need.
+        assert_eq!(r.base_url, "https://a.example.com/v1");
+    }
+
+    #[test]
+    fn export_file_names_are_valid() {
+        assert_eq!(export_file_name("Relay A"), "AgentPlus-Relay A.txt");
+        assert_eq!(export_file_name(r#"a/b\c:"d""#), "AgentPlus-a-b-c--d-.txt");
+        assert_eq!(export_file_name(" .. "), "AgentPlus-provider.txt");
     }
 
     #[test]

@@ -51,6 +51,12 @@ const API_HINT: Record<Protocol, TKey> = {
   anthropic: "common.apiHintAnthropic",
 };
 
+/** An agent limited to another protocol than `api`, which the local gateway can convert for it. */
+export function needsGateway(agent: AgentId, api: ApiKind): boolean {
+  const only = ONLY_API[agent];
+  return !!only && only !== api && api !== "gemini" && gatewayCapable(agent);
+}
+
 /** Reuse a stored key only at the group's unchanged endpoint; a typed key takes precedence. */
 export function fetchServiceModels(group: Group | null, url: string, kind: ApiKind, key: string): Promise<string[]> {
   const typed = key.trim();
@@ -84,7 +90,8 @@ export function ServiceDialog({ agents, group, prefill, imported, others = [], o
   const free = freeAgents(agents, group);
   // An import link made for an agent: ticked for it (when it is here).
   const [addTo, setAddTo] = useState<Set<AgentId>>(() => new Set(imported?.agent && free.some((a) => a.id === imported.agent) ? [imported.agent] : []));
-  const [viaGw, setViaGw] = useState(false);
+  // The agent it was imported for can't take its protocol: converted by the gateway.
+  const [viaGw, setViaGw] = useState(() => [...addTo].some((a) => needsGateway(a, imported!.api)));
   const [tpl, setTpl] = useState<Template | null>(null);
   const pickTpl = (tp: Template | null) => {
     setTpl(tp);

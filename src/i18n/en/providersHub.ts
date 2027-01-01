@@ -2,8 +2,8 @@
 export default {
   intro: "Relays are grouped by service URL; set models in each agent's \"Model list\". Environment: {env}",
   testLatency: "Test latency",
-  importLink: "Import link",
-  importLinkHint: "Add a provider from an agentplus:// or ccswitch:// link",
+  importLink: "Import",
+  importLinkHint: "Add a provider from an exported file, or an agentplus:// or ccswitch:// link",
   filterAll: "All",
   filterUsed: "In use",
   filterIdle: "Unused",

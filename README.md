@@ -32,7 +32,8 @@
 ## Features
 
 - **Provider library.** Put an API URL and key in once and every agent can use it. There are 21 templates for common providers and coding plans; most need nothing from you but a key.
-- **Import links.** A relay's "Import to CC Switch" button (Sub2API, New API…) can fill in the add-provider dialog: paste its link under Providers → Import link, or let AgentPlus open `ccswitch://` links (Settings, Windows). See [Import links](#import-links).
+- **Import links.** A relay's "Import to CC Switch" button (Sub2API, New API…) can fill in the add-provider dialog: paste its link under Providers → Import, or let AgentPlus open `ccswitch://` links (Settings, Windows). See [Import links](#import-links).
+- **Move a provider.** Right-click a provider and choose Export to copy it or save it to a file, then right-click in another AgentPlus to paste or import it. The API key is included as plain text unless you turn that off.
 - **Model lists.** Fetch what a provider offers, then choose what each agent shows.
 - **Change preview.** Nothing is written until you've looked at the diff, and whatever gets replaced is saved to `~/.agentplus/backups/` first.
 - **Local gateway.** Converts between OpenAI Chat, OpenAI Responses and Anthropic Messages, streaming and tool calls included. That's how Claude Code can use a provider that only speaks OpenAI.

@@ -32,7 +32,8 @@
 ## 主要功能
 
 - **供应商库**：API 地址和密钥填一次，所有 Agent 共用。内置 21 套模板，覆盖常见厂商和编程套餐，多数只要贴一个 Key。
-- **导入链接**：中转站（Sub2API、New API 等）的「导入到 CC Switch」按钮可以直接填好添加供应商的表单：在「供应商 → 链接导入」里粘贴链接，或者让 AgentPlus 打开 `ccswitch://` 链接（设置里开启，仅 Windows）。见[导入链接](#导入链接)。
+- **导入链接**：中转站（Sub2API、New API 等）的「导入到 CC Switch」按钮可以直接填好添加供应商的表单：在「供应商 → 导入」里粘贴链接，或者让 AgentPlus 打开 `ccswitch://` 链接（设置里开启，仅 Windows）。见[导入链接](#导入链接)。
+- **迁移供应商**：右键供应商选「导出」，复制或保存为文件，再到另一个 AgentPlus 里右键粘贴或导入。默认包含明文 API Key，可以关掉。
 - **模型列表**：拉取供应商提供的模型，再挑出每个 Agent 要显示的那些。
 - **改动预览**：没看过 diff 就不会写入，被替换的文件先存到 `~/.agentplus/backups/`，之后随时能还原。
 - **本地网关**：在 OpenAI Chat、OpenAI Responses、Anthropic Messages 之间互转，支持流式输出和工具调用。Claude Code 能接只提供 OpenAI 接口的服务，靠的就是它。

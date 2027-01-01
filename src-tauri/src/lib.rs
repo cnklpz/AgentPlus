@@ -1100,6 +1100,25 @@ fn parse_import_link(link: String) -> Result<deeplink::ImportItem, String> {
     deeplink::parse_link(&link).map_err(err)
 }
 
+/// An applied provider (an agent's, or the library's) as an import link for another AgentPlus.
+#[tauri::command]
+async fn export_provider(agent: String, provider: String, with_key: bool) -> Result<deeplink::ProviderExport, String> {
+    blocking(move || deeplink::export(&agent, &provider, with_key)).await
+}
+
+/// Saves an exported link as a .txt file through the save dialog. None when cancelled.
+#[tauri::command]
+async fn save_provider_export(window: tauri::WebviewWindow, name: String, link: String) -> Result<Option<String>, String> {
+    #[cfg(windows)]
+    let owner = window.hwnd().map(|h| h.0 as isize).unwrap_or(0);
+    #[cfg(not(windows))]
+    let owner = {
+        let _ = window;
+        0
+    };
+    blocking(move || deeplink::save_export(owner, &name, &link)).await
+}
+
 #[tauri::command]
 async fn ccswitch_link_status() -> Result<deeplink::LinkHandler, String> {
     blocking(|| Ok(deeplink::ccswitch_status())).await
@@ -1280,6 +1299,8 @@ pub fn run() {
             open_log_dir,
             take_imports,
             parse_import_link,
+            export_provider,
+            save_provider_export,
             ccswitch_link_status,
             set_ccswitch_link,
             wechat_status,
