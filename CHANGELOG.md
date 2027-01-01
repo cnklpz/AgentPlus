@@ -2,6 +2,12 @@
 
 Each version gets one section headed `## <version>`. On release, the text of that section becomes the GitHub release notes and is shown in AgentPlus's in-app update prompt, so it is written in both English and Chinese.
 
+## 0.7.2
+
+- 开启「降智自动切换」的定时测试，现在每次都会检测主线路和所有备用线路，并显示每条线路的结果；使用中的线路不一致时，按勾选顺序直接切换到第一条一致的。备用线路每次都会消耗额度
+
+- Scheduled tests with "Switch when downgraded" on now test the main line and all backup lines on every run and show a result for each; when the line in use mismatches, the agent switches straight to the first that matches, in the order picked. Backup lines use some quota on every run
+
 ## 0.7.1
 
 - 定时归因测试新增「降智自动切换」：选一条主线路和多条备用线路，使用中的线路检测为其他模型时，按顺序检测备用线路并切换到第一条一致的；检测失败或未归因时不切换。适用于同一时间只用一个供应商的 Agent（如 Codex、Claude Code）
