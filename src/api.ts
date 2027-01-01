@@ -1451,6 +1451,8 @@ const real = {
   /** Import links that came in since the last call (the backend keeps them until then). */
   takeImports: () => invoke<ImportItem[]>("take_imports"),
   parseImportLink: (link: string) => invoke<ImportItem>("parse_import_link", { link }),
+  /** The clipboard's text, read by the backend: the webview would ask for permission first. */
+  readClipboard: async () => (await invoke<string | null>("read_clipboard")) ?? navigator.clipboard.readText(),
   /** An applied provider (an agent's, or agent "library"'s) as an import link. */
   exportProvider: (agent: string, provider: string, withKey: boolean) => invoke<ProviderExport>("export_provider", { agent, provider, withKey }),
   /** Asks where to save an exported link; the message to show, or null when cancelled. */
@@ -2102,6 +2104,7 @@ const demo: typeof real = {
       agent, homepage: q("homepage"), source: u.protocol.toLowerCase().startsWith("ccswitch") ? "ccswitch" : "agentplus",
     } };
   },
+  readClipboard: () => navigator.clipboard.readText(),
   exportProvider: async (agent, provider, withKey) => {
     const e = demoLib.find((x) => x.id === provider);
     const p = agent === "library" ? undefined : (await demoAgent(agent as AgentId)).providers.find((x) => x.id === provider);

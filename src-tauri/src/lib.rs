@@ -7,6 +7,7 @@ mod attribution;
 mod attribution_bank;
 mod applog;
 mod appmenu;
+mod clipboard;
 mod cdp;
 mod deeplink;
 mod dotenv;
@@ -1100,6 +1101,12 @@ fn parse_import_link(link: String) -> Result<deeplink::ImportItem, String> {
     deeplink::parse_link(&link).map_err(err)
 }
 
+/// The system clipboard's text, for the Paste menu item. None: the page reads it itself.
+#[tauri::command]
+async fn read_clipboard() -> Result<Option<String>, String> {
+    blocking(clipboard::read_text).await
+}
+
 /// An applied provider (an agent's, or the library's) as an import link for another AgentPlus.
 #[tauri::command]
 async fn export_provider(agent: String, provider: String, with_key: bool) -> Result<deeplink::ProviderExport, String> {
@@ -1299,6 +1306,7 @@ pub fn run() {
             open_log_dir,
             take_imports,
             parse_import_link,
+            read_clipboard,
             export_provider,
             save_provider_export,
             ccswitch_link_status,

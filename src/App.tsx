@@ -1621,7 +1621,7 @@ export default function App() {
       items.push(
         { label: t("app.cut"), hint: shortcut("X"), disabled: !s || ro || secret, action: () => { navigator.clipboard.writeText(s).then(() => insertText(ed, "")).catch(() => undefined); } },
         { label: t("common.copy"), hint: shortcut("C"), icon: <Icon.copy size={13} />, disabled: !s || secret, action: () => copy(s) },
-        { label: t("app.paste"), hint: shortcut("V"), disabled: ro, action: () => { navigator.clipboard.readText().then((x) => insertText(ed, x)).catch(() => flash(t("app.clipboardReadFailed", { keys: shortcut("V", false, "+") }), true)); } },
+        { label: t("app.paste"), hint: shortcut("V"), disabled: ro, action: () => { api.readClipboard().then((x) => insertText(ed, x)).catch(() => flash(t("app.clipboardReadFailed", { keys: shortcut("V", false, "+") }), true)); } },
         { label: t("common.selectAll"), hint: shortcut("A"), disabled: !ed.value, action: () => { ed.focus(); ed.select(); } },
         "sep",
       );
