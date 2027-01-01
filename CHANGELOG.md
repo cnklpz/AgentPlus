@@ -2,6 +2,20 @@
 
 Each version gets one section headed `## <version>`. On release, the text of that section becomes the GitHub release notes and is shown in AgentPlus's in-app update prompt, so it is written in both English and Chinese.
 
+## 0.7.1
+
+- 定时归因测试新增「降智自动切换」：选一条主线路和多条备用线路，使用中的线路检测为其他模型时，按顺序检测备用线路并切换到第一条一致的；检测失败或未归因时不切换。适用于同一时间只用一个供应商的 Agent（如 Codex、Claude Code）
+- 定时测试重新排版：新建和编辑改为独立弹窗，任务以卡片列出，结果直接显示「一致」「不一致」或「未归因」
+- 供应商可以在不同电脑的 AgentPlus 之间迁移：右键供应商选「导出」，复制或保存为文件，在另一边右键选「导入供应商」。默认包含明文 API Key，可以关掉
+- 右键菜单的「粘贴」不再弹出剪贴板权限提示
+- 归因测试弹窗点击空白处不再关闭
+
+- Scheduled attribution tests can switch lines by themselves ("Switch when downgraded"): pick a main line and backup lines, and when the line in use answers as another model, the backups are tested in order and the agent moves to the first that matches; failed or uncertain tests never switch. For agents that use one provider at a time, such as Codex and Claude Code
+- Scheduled tests have a new layout: adding and editing open a dialog of their own, schedules are listed as cards, and results say Match, Mismatch or Uncertain
+- Providers can be moved between AgentPlus installs: right-click one and choose Export to copy it or save it to a file, then right-click in the other and choose Import provider. The API key is included as plain text unless you turn that off
+- Paste in the context menu no longer triggers a clipboard permission prompt
+- The attribution test dialog no longer closes when you click outside it
+
 ## 0.7.0
 
 - ModelTrace 升级到最新指纹库（新增 `gpt-6.3-astra`，共 23 个候选模型），并支持像 Dubias 一样从 GitHub 点击「检查更新」拉取最新指纹库
