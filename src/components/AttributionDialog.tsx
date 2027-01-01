@@ -437,8 +437,7 @@ export function AttributionDialog({
   const activeSchedules = schedSnap.schedules.length;
 
   return (
-    <Modal label={t("attributionDialog.title")} title={t("attributionDialog.title")} onClose={onClose} wide foot={foot} className="attr-modal"
-      dirty={running || downloading || batchItems.length > 0 || !!runError}>
+    <Modal label={t("attributionDialog.title")} title={t("attributionDialog.title")} onClose={onClose} wide foot={foot} className="attr-modal" backdropClose={false}>
       <Seg value={view} label={t("attributionDialog.title")} onChange={setView} options={[
         { value: "test", label: t("attributionDialog.viewTest") },
         { value: "schedule", label: activeSchedules ? t("attributionDialog.viewScheduleCount", { n: activeSchedules }) : t("attributionDialog.viewSchedule") },
