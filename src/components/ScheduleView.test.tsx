@@ -16,9 +16,9 @@ const OPTIONS = [opt("codex", "a"), opt("codex", "b"), opt("codex", "c"), opt("c
 
 let host: HTMLDivElement;
 let root: Root;
-const labelled = (label: string) => host.querySelector<HTMLButtonElement>(`button[aria-label^="${label}"]`)!;
-const byText = (text: string) => [...host.querySelectorAll("button")].find((b) => b.textContent === text)!;
-const items = () => [...host.querySelectorAll<HTMLButtonElement>('[role="option"]')];
+const labelled = (label: string) => document.querySelector<HTMLButtonElement>(`button[aria-label^="${label}"]`)!;
+const byText = (text: string) => [...document.querySelectorAll("button")].find((b) => b.textContent === text)!;
+const items = () => [...document.querySelectorAll<HTMLButtonElement>('[role="option"]')];
 const item = (name: string) => items().find((b) => b.querySelector(".ellipsis")?.textContent === name)!;
 const click = (el: HTMLElement) => act(async () => { el.click(); });
 const render = (options: AttributionProviderOption[], selected: string[]) => act(async () => {
@@ -99,12 +99,12 @@ describe("failover in the schedule form", () => {
       intervalMinutes: 45, createdAt: 1, updatedAt: 1, lastRunAt: 1, nextRunAt: null, lastRun: { at: 1, durationMs: 1, targets: [line("mismatch"), line()] } }];
     await render(OPTIONS, []);
     // A run saved before the kind was kept only says that it finished.
-    expect([...host.querySelectorAll(".attr-sched-res .attr-badge")].map((b) => b.textContent)).toEqual([t("attributionDialog.kindMismatch"), t("attributionDialog.statusComplete")]);
+    expect([...document.querySelectorAll(".attr-sched-res .attr-badge")].map((b) => b.textContent)).toEqual([t("attributionDialog.kindMismatch"), t("attributionDialog.statusComplete")]);
     await click(labelled(t("common.edit")));
-    const dialog = () => host.querySelector('[role="dialog"]');
+    const dialog = () => document.querySelector('[role="dialog"]');
     expect(dialog()).not.toBeNull();
     // 45 is no preset: shown as a custom interval.
-    const minutes = host.querySelector<HTMLInputElement>('input[type="number"]')!;
+    const minutes = document.querySelector<HTMLInputElement>('input[type="number"]')!;
     expect(minutes.value).toBe("45");
     const type = (v: string) => act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(minutes, v);

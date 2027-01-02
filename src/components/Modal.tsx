@@ -1,4 +1,5 @@
-import { type KeyboardEventHandler, type ReactNode, useState } from "react";
+import { type KeyboardEventHandler, type ReactNode, createContext, useContext, useState } from "react";
+import { createPortal } from "react-dom";
 import { useEscape } from "../hooks";
 import { t } from "../i18n";
 import { Icon } from "./icons";
@@ -32,10 +33,17 @@ interface ModalProps {
   children: ReactNode;
 }
 
+/** True inside a dialog's content. */
+const InDialog = createContext(false);
+
 /**
  * A dialog over a dimmed backdrop (`.modal-bg` > `.modal`, the classes the styles and the
  * exit animation in motion.ts expect). Esc closes it — the topmost dialog only; a press on the
  * backdrop only while nothing has been entered.
+ *
+ * A dialog opened from inside another one goes to the end of <body>, not into that dialog:
+ * with the backdrop blur on both (motion level "rich"), Chromium paints the outer dialog's dim
+ * again under a nested one, and that extra dim stayed until the exit animation's clone was gone.
  */
 export function Modal({ label, title, onClose, busy, wide, className, bgClassName, role = "dialog", backdropClose = true, dirty, foot, bare, onKeyDown, children }: ModalProps) {
   const close = () => { if (!busy) onClose(); };
@@ -44,7 +52,8 @@ export function Modal({ label, title, onClose, busy, wide, className, bgClassNam
   // portals too, so menus rendered elsewhere count.
   const [edited, setEdited] = useState(false);
   const keep = dirty || edited;
-  return (
+  const nested = useContext(InDialog);
+  const dialog = (
     <div className={`modal-bg${bgClassName ? ` ${bgClassName}` : ""}`} onMouseDown={(e) => { if (backdropClose && !keep && e.target === e.currentTarget) close(); }}>
       <div className={`modal${wide ? " wide" : ""}${className ? ` ${className}` : ""}`} role={role} aria-modal="true" aria-label={label} onKeyDown={onKeyDown}
         onInput={edited ? undefined : () => setEdited(true)}>
@@ -54,11 +63,14 @@ export function Modal({ label, title, onClose, busy, wide, className, bgClassNam
             <button className="icon-btn" aria-label={t("common.close")} disabled={busy} onClick={close}><Icon.close /></button>
           </div>
         )}
-        {bare ? children : <div className="modal-body">{children}</div>}
-        {foot && <div className="modal-foot">{foot}</div>}
+        <InDialog.Provider value={true}>
+          {bare ? children : <div className="modal-body">{children}</div>}
+          {foot && <div className="modal-foot">{foot}</div>}
+        </InDialog.Provider>
       </div>
     </div>
   );
+  return nested ? createPortal(dialog, document.body) : dialog;
 }
 
 /** The small question dialog (confirm, close window): icon, title, message, an optional switch, buttons. */
